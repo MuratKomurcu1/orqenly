@@ -14,6 +14,13 @@ import {
 
 const apiKeySecret = "orqenly.openaiApiKey";
 const anthropicApiKeySecret = "orqenly.anthropicApiKey";
+const workspaceMemoryKey = "orqenly.workspaceMemory.v1";
+
+interface MemoryEntry {
+  id: string;
+  text: string;
+  createdAt: string;
+}
 
 interface RunMessage {
   type: "run";
@@ -23,6 +30,7 @@ interface RunMessage {
   includeGitHub: boolean;
   allowResearch: boolean;
   provider: ProviderPreference;
+  includeMemory: boolean;
 }
 
 class OrqenlyViewProvider implements vscode.WebviewViewProvider {
@@ -41,6 +49,53 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     view.webview.html = this.html(view.webview);
     view.webview.onDidReceiveMessage((message: unknown) => void this.handleMessage(message));
     void this.postEnvironment();
+  }
+
+  private memories(): MemoryEntry[] {
+    return this.context.workspaceState.get<MemoryEntry[]>(workspaceMemoryKey, []);
+  }
+
+  async manageMemory(): Promise<void> {
+    const memories = this.memories();
+    const items: Array<vscode.QuickPickItem & { action: "add" | "remove" | "clear"; id?: string }> = [
+      { label: "$(add) Add workspace memory", description: "A convention, decision, or preference", action: "add" },
+      ...memories.map((entry) => ({
+        label: entry.text,
+        description: "Remove this memory",
+        action: "remove" as const,
+        id: entry.id,
+      })),
+    ];
+    if (memories.length > 0) items.push({ label: "$(trash) Clear workspace memory", action: "clear" });
+    const selected = await vscode.window.showQuickPick(items, {
+      title: "Orqenly Workspace Memory",
+      placeHolder: "Choose an action or memory",
+    });
+    if (!selected) return;
+    if (selected.action === "add") {
+      const text = await vscode.window.showInputBox({
+        title: "Add Workspace Memory",
+        prompt: "Stored locally for this workspace and included only when Memory is enabled.",
+        placeHolder: "Example: Use PostgreSQL migrations and keep public APIs backward compatible.",
+        validateInput: (value) => value.trim().length < 3 ? "Enter at least three characters." : undefined,
+        ignoreFocusOut: true,
+      });
+      if (!text?.trim()) return;
+      await this.context.workspaceState.update(workspaceMemoryKey, [
+        ...memories,
+        { id: crypto.randomUUID(), text: text.trim().slice(0, 1_000), createdAt: new Date().toISOString() },
+      ].slice(-50));
+    } else if (selected.action === "remove" && selected.id) {
+      await this.context.workspaceState.update(workspaceMemoryKey, memories.filter((entry) => entry.id !== selected.id));
+    } else if (selected.action === "clear") {
+      const confirmation = await vscode.window.showWarningMessage(
+        "Clear all Orqenly memories for this workspace?",
+        { modal: true },
+        "Clear memory",
+      );
+      if (confirmation === "Clear memory") await this.context.workspaceState.update(workspaceMemoryKey, []);
+    }
+    await this.postEnvironment();
   }
 
   private async postEnvironment(): Promise<void> {
@@ -72,6 +127,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       codex,
       claude: { ...claude, authenticated: availability.claude },
       github: Boolean(github),
+      memoryCount: this.memories().length,
       workspace: vscode.workspace.workspaceFolders?.[0]?.name ?? "No workspace",
     });
   }
@@ -101,6 +157,10 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     if ((message as { type: string }).type === "connectGitHub") {
       await vscode.commands.executeCommand("orqenly.connectGitHub");
       await this.postEnvironment();
+      return;
+    }
+    if ((message as { type: string }).type === "manageMemory") {
+      await this.manageMemory();
       return;
     }
     if ((message as { type: string }).type === "installCodex") {
@@ -222,9 +282,12 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       if (githubToken) process.env.GITHUB_TOKEN = githubToken;
       const orchestrator = await createDefaultOrchestrator(message.provider);
       const task = createTask(message.prompt, workspace.uri.fsPath, message.mode);
+      const memoryConstraints = message.includeMemory
+        ? this.memories().map((entry) => `Workspace memory: ${entry.text}`)
+        : [];
       const result = await runEngineeringLoop(
         orchestrator,
-        { ...task, allowNetwork: message.allowResearch || Boolean(githubToken) },
+        { ...task, constraints: memoryConstraints, allowNetwork: message.allowResearch || Boolean(githubToken) },
         {
           approvalMode: message.approvalMode,
           maxIterations: config.get("maxIterations", 3),
@@ -360,7 +423,39 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     summary { display: flex; align-items: center; justify-content: space-between; min-height: 34px; cursor: pointer; font-size: 11px; font-weight: 600; }
     .report-body { padding: 0 0 9px; color: var(--vscode-descriptionForeground); font-size: 11px; white-space: pre-wrap; }
     .confidence { font-weight: 400; color: var(--vscode-descriptionForeground); }
-    @media (max-width: 270px) { .agents { grid-template-columns: 1fr; } .agent:last-child:nth-child(odd) { grid-column: auto; } .mode-tab { font-size: 10px; } .run-secondary { display: none; } }
+    html, body, .shell { height: 100%; }
+    .shell { display: flex; flex-direction: column; }
+    .topbar { position: relative; min-height: 46px; padding: 7px 10px; }
+    .brand-mark { width: 26px; height: 26px; flex-basis: 26px; }
+    .top-actions, .workspace { display: none; }
+    main { display: flex; flex: 1; min-height: 0; flex-direction: column; padding: 0; }
+    .conversation { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; padding: 12px; }
+    .empty-state { display: grid; min-height: 150px; flex: 1; place-content: center; padding: 24px 18px; color: var(--vscode-descriptionForeground); text-align: center; }
+    .empty-state[hidden] { display: none; }
+    .empty-title { margin-bottom: 4px; color: var(--vscode-foreground); font-size: 13px; font-weight: 600; }
+    .empty-copy { max-width: 300px; font-size: 11px; }
+    .agent-strip { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 0 8px; }
+    .agent-strip[hidden] { display: none; }
+    .agent { min-height: 24px; padding: 3px 7px; border: 1px solid var(--vscode-widget-border); border-radius: 4px; background: transparent; }
+    .composer { flex: 0 0 auto; padding: 8px 10px 10px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border)); background: var(--vscode-sideBar-background); }
+    .prompt-surface { overflow: visible; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); border-radius: 4px; background: var(--vscode-input-background); }
+    .prompt-surface textarea { min-height: 96px; max-height: 34vh; padding: 10px; border: 0; border-radius: 4px 4px 0 0; background: transparent; resize: vertical; }
+    .composer-footer { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 5px 6px; border-top: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); }
+    .compact-select, .memory-button, .more summary { height: 28px; min-width: 0; padding: 0 7px; border: 1px solid transparent; border-radius: 4px; color: var(--vscode-descriptionForeground); background: transparent; font-size: 11px; }
+    .compact-select:hover, .memory-button:hover, .more summary:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+    .compact-select { max-width: 116px; }
+    .memory-button { white-space: nowrap; }
+    .more { position: relative; border: 0; }
+    .more summary { display: flex; min-height: 28px; align-items: center; font-weight: 400; list-style: none; }
+    .more summary::-webkit-details-marker { display: none; }
+    .more-menu { position: absolute; right: 0; bottom: 34px; z-index: 8; width: 210px; padding: 6px; border: 1px solid var(--vscode-widget-border); border-radius: 4px; background: var(--vscode-menu-background); box-shadow: 0 4px 14px var(--vscode-widget-shadow); }
+    .more-menu .switch-row { min-height: 34px; padding: 3px 5px; }
+    .run { width: 30px; min-width: 30px; min-height: 30px; margin: 0 0 0 auto; padding: 0; }
+    .run-secondary { display: none; }
+    .counter { min-width: 18px; margin-left: auto; color: var(--vscode-descriptionForeground); font-size: 10px; text-align: right; }
+    .activity { min-height: 28px; padding: 5px 0; }
+    .result { padding: 0 0 18px; }
+    @media (max-width: 360px) { .compact-select { max-width: 88px; padding: 0 4px; } .counter { display: none; } .composer-footer { gap: 2px; } }
   </style>
 </head>
 <body>
@@ -373,12 +468,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
           <div class="provider"><span class="dot" id="providerDot"></span><span id="provider">Checking connection</span></div>
         </div>
       </div>
-      <div class="top-actions">
-        <button class="tool-button" id="key" title="Configure optional OpenAI API key">API</button>
-        <button class="tool-button" id="github" title="Connect GitHub account">GH</button>
-      </div>
     </header>
-    <div class="workspace">Workspace <strong id="workspace">Loading</strong></div>
     <div class="setup" id="setup" hidden>
       <div class="setup-title" id="setupTitle">Connect Orqenly</div>
       <div class="setup-copy" id="setupCopy"></div>
@@ -388,49 +478,36 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       </div>
     </div>
     <main>
-      <section class="section">
-        <div class="section-label"><span>Task</span><span class="counter" id="counter">0</span></div>
-        <div class="mode-tabs" role="tablist" aria-label="Task mode">
-          <button class="mode-tab active" data-mode="build" role="tab">Build</button>
-          <button class="mode-tab" data-mode="review" role="tab">Review</button>
-          <button class="mode-tab" data-mode="test" role="tab">Test</button>
-          <button class="mode-tab" data-mode="diagnose" role="tab">Debug</button>
-          <button class="mode-tab" data-mode="plan" role="tab">Plan</button>
+      <section class="conversation">
+        <div class="empty-state" id="emptyState"><div class="empty-title">Your AI engineering team</div><div class="empty-copy">Start with a task. Orqenly will assemble the right workflow and keep execution behind your approval policy.</div></div>
+        <div class="agent-strip" id="agents" hidden>
+          <div class="agent"><span class="agent-state"></span><span class="agent-name">Security</span></div>
+          <div class="agent"><span class="agent-state"></span><span class="agent-name">LLM</span></div>
+          <div class="agent"><span class="agent-state"></span><span class="agent-name">Data</span></div>
+          <div class="agent"><span class="agent-state"></span><span class="agent-name">Backend</span></div>
+          <div class="agent"><span class="agent-state"></span><span class="agent-name">Frontend</span></div>
         </div>
-        <textarea id="prompt" maxlength="50000" aria-label="Engineering task" placeholder="Describe the outcome, constraints, and acceptance criteria..."></textarea>
-      </section>
-      <section class="section">
-        <div class="section-label">Execution</div>
-        <label class="provider-picker"><span>Provider</span><select id="providerSelect" aria-label="Model provider"><option value="auto">Auto</option><option value="codex">Codex / ChatGPT</option><option value="claude">Claude</option><option value="openai-api">OpenAI API</option></select></label>
-        <div class="approval" role="group" aria-label="Approval mode">
-          <button class="approval-button active" data-approval="ask">Ask</button>
-          <button class="approval-button" data-approval="session">Session</button>
-          <button class="approval-button" data-approval="autonomous">Auto</button>
-        </div>
-        <div class="switches">
-          <label class="switch-row">
-            <input type="checkbox" id="research"><span class="switch" aria-hidden="true"></span>
-            <span class="switch-copy"><span class="switch-title">Web research</span><span class="switch-meta">Current primary sources</span></span>
-          </label>
-          <label class="switch-row">
-            <input type="checkbox" id="includeGitHub"><span class="switch" aria-hidden="true"></span>
-            <span class="switch-copy"><span class="switch-title">GitHub context</span><span class="switch-meta" id="githubState">Not connected</span></span>
-          </label>
-        </div>
-      </section>
-      <section class="section">
-        <div class="section-label">Engineering team</div>
-        <div class="agents" id="agents">
-          <div class="agent" data-agent="Security"><span class="agent-state"></span><span class="agent-name">Security</span></div>
-          <div class="agent" data-agent="LLM"><span class="agent-state"></span><span class="agent-name">LLM systems</span></div>
-          <div class="agent" data-agent="Data"><span class="agent-state"></span><span class="agent-name">Data</span></div>
-          <div class="agent" data-agent="Backend"><span class="agent-state"></span><span class="agent-name">Backend</span></div>
-          <div class="agent" data-agent="Frontend"><span class="agent-state"></span><span class="agent-name">Frontend</span></div>
-        </div>
-        <button class="run" id="run"><span id="runLabel">Run team</span><span class="run-secondary">Ctrl+Enter</span></button>
         <div class="activity" id="activity"><span class="activity-mark"></span><span id="status">Ready</span></div>
+        <section class="result" id="result" hidden></section>
       </section>
-      <section class="section result" id="result" hidden></section>
+      <section class="composer">
+        <div class="prompt-surface">
+          <textarea id="prompt" maxlength="50000" aria-label="Engineering task" placeholder="Ask Orqenly to build, review, test, debug, or plan..."></textarea>
+          <div class="composer-footer">
+            <select class="compact-select" id="providerSelect" aria-label="Model provider" title="Model provider"><option value="auto">Auto</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="openai-api">OpenAI API</option></select>
+            <select class="compact-select" id="modeSelect" aria-label="Task mode" title="Task mode"><option value="build">Build</option><option value="review">Review</option><option value="test">Test</option><option value="diagnose">Debug</option><option value="plan">Plan</option></select>
+            <select class="compact-select" id="approvalSelect" aria-label="Approval policy" title="Approval policy"><option value="ask">Ask</option><option value="session">Session</option><option value="autonomous">Auto run</option></select>
+            <button class="memory-button" id="memory" title="Manage workspace memory">Memory <span id="memoryCount">0</span></button>
+            <details class="more"><summary title="Context options">More</summary><div class="more-menu">
+              <label class="switch-row"><input type="checkbox" id="includeMemory" checked><span class="switch" aria-hidden="true"></span><span class="switch-copy"><span class="switch-title">Use memory</span><span class="switch-meta">Workspace decisions</span></span></label>
+              <label class="switch-row"><input type="checkbox" id="research"><span class="switch" aria-hidden="true"></span><span class="switch-copy"><span class="switch-title">Web research</span><span class="switch-meta">Current primary sources</span></span></label>
+              <label class="switch-row"><input type="checkbox" id="includeGitHub"><span class="switch" aria-hidden="true"></span><span class="switch-copy"><span class="switch-title">GitHub context</span><span class="switch-meta" id="githubState">Not connected</span></span></label>
+            </div></details>
+            <span class="counter" id="counter">0</span>
+            <button class="run" id="run" title="Run team (Ctrl+Enter)"><span id="runLabel">Run</span><span class="run-secondary"></span></button>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
   <script nonce="${nonce}">
@@ -440,25 +517,23 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     let mode = saved.mode || 'build';
     let approvalMode = saved.approvalMode || 'ask';
     let providerPreference = saved.provider || 'auto';
+    let githubConnected = false;
     let running = false;
     let setupAction = 'connectCodex';
     const prompt = byId('prompt');
     prompt.value = saved.prompt || '';
     byId('research').checked = Boolean(saved.research);
     byId('includeGitHub').checked = Boolean(saved.includeGitHub);
+    byId('includeMemory').checked = saved.includeMemory !== false;
     byId('providerSelect').value = providerPreference;
+    byId('modeSelect').value = mode;
+    byId('approvalSelect').value = approvalMode;
 
     function persist() {
-      vscode.setState({ mode, approvalMode, provider: providerPreference, prompt: prompt.value, research: byId('research').checked, includeGitHub: byId('includeGitHub').checked });
-    }
-    function selectGroup(selector, attribute, value) {
-      document.querySelectorAll(selector).forEach((button) => {
-        const selected = button.dataset[attribute] === value;
-        button.classList.toggle('active', selected);
-        button.setAttribute('aria-selected', String(selected));
-      });
+      vscode.setState({ mode, approvalMode, provider: providerPreference, prompt: prompt.value, research: byId('research').checked, includeGitHub: byId('includeGitHub').checked, includeMemory: byId('includeMemory').checked });
     }
     function setAgents(state) {
+      byId('agents').hidden = !state;
       document.querySelectorAll('.agent').forEach((agent) => {
         agent.classList.remove('busy', 'done', 'failed');
         if (state) agent.classList.add(state);
@@ -467,7 +542,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     function setRunning(running) {
       window.running = running;
       byId('run').classList.toggle('cancel', running);
-      byId('runLabel').textContent = running ? 'Stop run' : 'Run team';
+      byId('runLabel').textContent = running ? 'Stop' : 'Run';
       byId('run').querySelector('.run-secondary').textContent = running ? '' : 'Ctrl+Enter';
     }
     function setActivity(kind, message) {
@@ -484,6 +559,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       const result = byId('result');
       result.replaceChildren();
       result.hidden = false;
+      byId('emptyState').hidden = true;
       const summary = document.createElement('p');
       summary.className = 'result-summary';
       summary.textContent = payload.final?.summary || payload.summary || 'Run completed.';
@@ -547,25 +623,27 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         return;
       }
       persist();
-      vscode.postMessage({ type: 'run', prompt: prompt.value, mode, approvalMode, provider: providerPreference, allowResearch: byId('research').checked, includeGitHub: byId('includeGitHub').checked });
+      document.querySelector('.more').removeAttribute('open');
+      vscode.postMessage({ type: 'run', prompt: prompt.value, mode, approvalMode, provider: providerPreference, allowResearch: byId('research').checked, includeGitHub: byId('includeGitHub').checked, includeMemory: byId('includeMemory').checked });
     }
 
-    selectGroup('.mode-tab', 'mode', mode);
-    selectGroup('.approval-button', 'approval', approvalMode);
     byId('counter').textContent = String(prompt.value.length);
-    document.querySelectorAll('.mode-tab').forEach((button) => button.addEventListener('click', () => { mode = button.dataset.mode; selectGroup('.mode-tab', 'mode', mode); persist(); }));
-    document.querySelectorAll('.approval-button').forEach((button) => button.addEventListener('click', () => { approvalMode = button.dataset.approval; selectGroup('.approval-button', 'approval', approvalMode); persist(); }));
+    byId('modeSelect').addEventListener('change', () => { mode = byId('modeSelect').value; persist(); });
+    byId('approvalSelect').addEventListener('change', () => { approvalMode = byId('approvalSelect').value; persist(); });
     prompt.addEventListener('input', () => { byId('counter').textContent = String(prompt.value.length); persist(); });
     prompt.addEventListener('keydown', (event) => { if (event.ctrlKey && event.key === 'Enter') run(); });
     byId('research').addEventListener('change', persist);
-    byId('includeGitHub').addEventListener('change', persist);
+    byId('includeMemory').addEventListener('change', persist);
+    byId('includeGitHub').addEventListener('change', () => {
+      persist();
+      if (byId('includeGitHub').checked && !githubConnected) vscode.postMessage({ type: 'connectGitHub' });
+    });
     byId('providerSelect').addEventListener('change', () => {
       providerPreference = byId('providerSelect').value;
       persist();
       vscode.postMessage({ type: 'selectProvider', provider: providerPreference });
     });
-    byId('key').addEventListener('click', () => vscode.postMessage({ type: 'configureKey' }));
-    byId('github').addEventListener('click', () => vscode.postMessage({ type: 'connectGitHub' }));
+    byId('memory').addEventListener('click', () => vscode.postMessage({ type: 'manageMemory' }));
     byId('run').addEventListener('click', run);
     byId('setupPrimary').addEventListener('click', () => vscode.postMessage({ type: setupAction }));
     byId('setupRefresh').addEventListener('click', () => vscode.postMessage({ type: 'refreshEnvironment' }));
@@ -576,8 +654,9 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         providerPreference = data.preference;
         byId('providerSelect').value = providerPreference;
         persist();
-        byId('workspace').textContent = data.workspace;
+        githubConnected = data.github;
         byId('githubState').textContent = data.github ? 'Connected' : 'Not connected';
+        byId('memoryCount').textContent = String(data.memoryCount || 0);
         const setup = byId('setup');
         setup.hidden = data.connected;
         if (!data.connected) {
@@ -601,6 +680,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       } else if (data.type === 'started') {
         setRunning(true);
         setAgents('busy');
+        byId('emptyState').hidden = true;
         setActivity('running', 'Specialists are analyzing in parallel.');
         byId('result').hidden = true;
       } else if (data.type === 'iteration') {
@@ -662,8 +742,10 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage(`Orqenly connected to GitHub as ${session.account.label}.`);
     }),
     vscode.commands.registerCommand("orqenly.openPanel", async () => {
+      await vscode.commands.executeCommand("workbench.action.focusAuxiliaryBar");
       await vscode.commands.executeCommand("workbench.view.extension.orqenly");
     }),
+    vscode.commands.registerCommand("orqenly.manageMemory", () => provider.manageMemory()),
     vscode.commands.registerCommand("orqenly.installCodex", async () => {
       const terminal = vscode.window.createTerminal({ name: "Orqenly Setup" });
       terminal.show();
@@ -743,6 +825,12 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     output,
   );
+
+  if (!context.globalState.get<boolean>("orqenly.secondarySidebarOpened")) {
+    void context.globalState.update("orqenly.secondarySidebarOpened", true).then(() => {
+      setTimeout(() => void vscode.commands.executeCommand("orqenly.openPanel"), 600);
+    });
+  }
 }
 
 export function deactivate(): void {}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Replace the dashboard layout with a compact, prompt-centered workspace.
+- Move provider, task mode, approval policy, memory, web, and GitHub controls into the composer.
+- Add explicit, workspace-scoped local memory management.
+- Open Orqenly in the VS Code Secondary Sidebar on first activation.
+
 ## 0.3.0
 
 - Add Claude Code as a first-class orchestration provider.

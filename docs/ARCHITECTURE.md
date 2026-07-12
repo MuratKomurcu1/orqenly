@@ -41,6 +41,8 @@ Planning is probabilistic. Execution policy is deterministic. Model output is pa
 - `packages/cli`: terminal interface and interactive approval prompts.
 - `apps/vscode-extension`: Workspace Trust, SecretStorage, GitHub auth, and engineering panel.
 
+Workspace memory is an extension-owned local state store capped at 50 user-authored entries. Enabled memories are passed as typed task constraints; no prompt or model output is automatically promoted into memory.
+
 ## Model and research policy
 
 The provider can be selected explicitly or resolved in Auto mode. Auto checks an OpenAI API key, a ChatGPT-authenticated Codex CLI session, then Claude Code with a Claude login or Anthropic API key. OpenAI Agents SDK, Codex CLI, and Claude Code all return the same Zod-validated contracts.

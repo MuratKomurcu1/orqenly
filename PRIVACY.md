@@ -24,7 +24,7 @@ Optional OpenAI and Anthropic API keys and GitHub tokens are stored using Visual
 
 ## Retention and deletion
 
-Orqenly does not retain server-side data. Draft panel state is stored by Visual Studio Code. Users can clear extension data by clearing stored credentials and uninstalling the extension. OpenAI, Anthropic, and GitHub retention are governed by their respective services and account settings.
+Orqenly does not retain server-side data. Draft panel state and user-authored workspace memory are stored locally by Visual Studio Code. Orqenly does not automatically save prompts, source code, or model outputs as memory. Workspace memory can be reviewed or deleted with **Orqenly: Manage Workspace Memory**. Users can clear extension data by clearing stored credentials, clearing memory, and uninstalling the extension. OpenAI, Anthropic, and GitHub retention are governed by their respective services and account settings.
 
 ## Contact
 

@@ -22,6 +22,8 @@ Orqenly includes guided Codex and Claude Code installation and sign-in. API keys
 5. Select Build, Review, Test, Debug, or Plan.
 6. Choose an approval policy and run the engineering team.
 
+All provider, workflow, approval, context, and memory controls are available directly in the prompt composer.
+
 ## Approval policies
 
 - **Ask:** Confirm each proposed file write and command.
@@ -47,12 +49,15 @@ GitHub context is optional and uses Visual Studio Code authentication. Optional 
 - `Orqenly: Connect GitHub`
 - `Orqenly: Configure OpenAI API Key`
 - `Orqenly: Configure Anthropic API Key`
+- `Orqenly: Manage Workspace Memory`
 - `Orqenly: Clear Stored Credentials`
 - `Orqenly: Show Logs`
 
 ## Privacy and security
 
 The publisher does not operate an Orqenly account service and does not collect telemetry. Task context is sent directly to OpenAI or Anthropic through the provider selected by the user. Claude runs have Claude's file, command, plugin, skill, hook, and MCP tools disabled; all proposed actions remain behind Orqenly's approval and broker controls. GitHub metadata is included only when selected. See `PRIVACY.md`, `TERMS.md`, and `SECURITY.md` in the extension package.
+
+Workspace memory stores only notes the user explicitly adds in local VS Code workspace state. It can be disabled per run, reviewed, or deleted at any time.
 
 ## Troubleshooting
 

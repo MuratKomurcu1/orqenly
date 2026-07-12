@@ -38,6 +38,7 @@ The specialists analyze in parallel, review one another's evidence, and report t
 - Visual Studio Code Workspace Trust and SecretStorage integration
 - Optional GitHub repository, pull request and issue context
 - No publisher-operated telemetry, prompt storage or credential proxy
+- Explicit workspace memory for user-authored conventions and decisions
 
 ## Install
 
@@ -48,6 +49,8 @@ Install [Orqenly from the Visual Studio Marketplace](https://marketplace.visuals
 3. Follow the connection banner to install and sign in to the selected CLI when needed.
 4. Choose a workflow and approval policy.
 5. Describe the engineering outcome and run the team.
+
+Provider, workflow, approval, context, and memory controls live in the prompt composer. Workspace memory is local and opt-in: Orqenly stores only notes the user explicitly adds, and includes them only while **Use memory** is enabled.
 
 OpenAI and Anthropic API keys are optional. When configured, they are stored in Visual Studio Code SecretStorage. Orqenly never copies Codex or Claude CLI session credentials.
 

@@ -2,7 +2,7 @@
   "name": "orqenly",
   "displayName": "Orqenly — Your AI Engineering Team",
   "description": "A security-gated team of specialized AI engineers inside VS Code",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "publisher": "MuratKomurrcu",
   "repository": {
@@ -51,6 +51,7 @@
   },
   "categories": ["AI", "Other"],
   "activationEvents": [
+    "onStartupFinished",
     "onView:orqenly.panel",
     "onCommand:orqenly.configureApiKey",
     "onCommand:orqenly.configureAnthropicApiKey",
@@ -70,6 +71,7 @@
       { "command": "orqenly.configureApiKey", "title": "Orqenly: Configure OpenAI API Key" },
       { "command": "orqenly.configureAnthropicApiKey", "title": "Orqenly: Configure Anthropic API Key" },
       { "command": "orqenly.connectGitHub", "title": "Orqenly: Connect GitHub" },
+      { "command": "orqenly.manageMemory", "title": "Orqenly: Manage Workspace Memory" },
       { "command": "orqenly.openPanel", "title": "Orqenly: Open Panel" },
       { "command": "orqenly.installCodex", "title": "Orqenly: Install Codex CLI" },
       { "command": "orqenly.connectCodex", "title": "Orqenly: Sign In with ChatGPT" },

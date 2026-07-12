@@ -31,6 +31,7 @@ describe("extension manifest", () => {
       "orqenly.installClaude",
       "orqenly.connectClaude",
       "orqenly.configureAnthropicApiKey",
+      "orqenly.manageMemory",
       "orqenly.runDoctor",
       "orqenly.showLogs",
       "orqenly.clearCredentials",
