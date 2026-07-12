@@ -43,8 +43,12 @@ Planning is probabilistic. Execution policy is deterministic. Model output is pa
 
 ## Model and research policy
 
-The provider is selected automatically. `OPENAI_API_KEY` selects the Agents SDK; otherwise a ChatGPT-authenticated Codex CLI session is used. The API model is configurable with `PROJECT_BRAIN_MODEL`. Use a pinned snapshot when reproducibility matters. Web research is opt-in because live search changes cost, latency, data exposure, and reproducibility. Repository content and web results remain untrusted input in every specialist prompt.
+The provider can be selected explicitly or resolved in Auto mode. Auto checks an OpenAI API key, a ChatGPT-authenticated Codex CLI session, then Claude Code with a Claude login or Anthropic API key. OpenAI Agents SDK, Codex CLI, and Claude Code all return the same Zod-validated contracts.
+
+Codex runs use read-only sandbox mode. Claude runs use plan permission mode with tools, slash commands, project customizations, session persistence, and MCP access disabled. Prompts are supplied to Claude over standard input. Neither CLI can directly apply model-proposed actions; all writes and commands pass through the shared Orqenly broker.
+
+OpenAI and Claude model overrides are configured with `ORQENLY_OPENAI_MODEL` and `ORQENLY_CLAUDE_MODEL`. Use pinned model IDs when reproducibility matters. Web research is opt-in because live search changes cost, latency, data exposure, and reproducibility. Repository content and web results remain untrusted input in every specialist prompt.
 
 ## Extension points
 
-The contracts are intentionally independent from the OpenAI SDK. Future MCP servers, desktop clients, queues, persistent run state, or remote workers can reuse the same task, report, action, and approval schemas without importing the VS Code extension.
+The contracts are intentionally independent from any model provider SDK. Future MCP servers, desktop clients, queues, persistent run state, or remote workers can reuse the same task, report, action, and approval schemas without importing the VS Code extension.

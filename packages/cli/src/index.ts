@@ -6,8 +6,10 @@ import { ApprovalModeSchema, TaskModeSchema, type ProposedAction } from "@orqenl
 import {
   createTask,
   createDefaultOrchestrator,
-  verifyCodexConnection,
+  parseProviderPreference,
+  verifyProviderConnection,
   runEngineeringLoop,
+  type ProviderPreference,
 } from "@orqenly/core";
 
 interface CliOptions {
@@ -17,6 +19,7 @@ interface CliOptions {
   approval: "ask" | "session" | "autonomous";
   iterations: number;
   network: boolean;
+  provider: ProviderPreference;
 }
 
 function usage(): never {
@@ -24,7 +27,7 @@ function usage(): never {
 
 Usage:
   npm run orqenly -- run [options] "task"
-  npm run orqenly -- doctor
+  npm run orqenly -- doctor [--provider auto|openai-api|codex|claude]
 
 Options:
   --workspace <path>       Workspace root (default: current directory)
@@ -32,6 +35,7 @@ Options:
   --approval <mode>        ask | session | autonomous
   --iterations <number>    Maximum plan-apply-verify loops, 1-20
   --network                Allow current web research and GitHub metadata
+  --provider <provider>    auto | openai-api | codex | claude
 
 Examples:
   npm run orqenly -- run --mode review "Review this repository"
@@ -48,7 +52,7 @@ function valueAfter(args: string[], name: string): string | undefined {
 function parseArgs(argv: string[]): CliOptions {
   if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) usage();
   const args = argv[0] === "run" ? argv.slice(1) : argv;
-  const optionsWithValues = new Set(["--workspace", "--mode", "--approval", "--iterations"]);
+  const optionsWithValues = new Set(["--workspace", "--mode", "--approval", "--iterations", "--provider"]);
   const positional: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -72,6 +76,7 @@ function parseArgs(argv: string[]): CliOptions {
     approval: ApprovalModeSchema.parse(valueAfter(args, "--approval") ?? "ask"),
     iterations,
     network: args.includes("--network"),
+    provider: parseProviderPreference(valueAfter(args, "--provider") ?? process.env.ORQENLY_PROVIDER),
   };
 }
 
@@ -90,13 +95,14 @@ async function confirmAction(action: ProposedAction): Promise<boolean> {
 
 async function main(): Promise<void> {
   if (process.argv[2] === "doctor") {
-    console.log(JSON.stringify(await verifyCodexConnection(process.cwd()), null, 2));
+    const provider = parseProviderPreference(valueAfter(process.argv.slice(3), "--provider") ?? process.env.ORQENLY_PROVIDER);
+    console.log(JSON.stringify(await verifyProviderConnection(process.cwd(), provider), null, 2));
     return;
   }
   const options = parseArgs(process.argv.slice(2));
   const task = { ...createTask(options.prompt, options.workspace, options.mode), allowNetwork: options.network };
-  const orchestrator = await createDefaultOrchestrator();
-  console.log(`Orqenly started with approval=${options.approval}, iterations=${options.iterations}`);
+  const orchestrator = await createDefaultOrchestrator(options.provider);
+  console.log(`Orqenly started with provider=${options.provider}, approval=${options.approval}, iterations=${options.iterations}`);
   const result = await runEngineeringLoop(orchestrator, task, {
     approvalMode: options.approval,
     maxIterations: options.iterations,

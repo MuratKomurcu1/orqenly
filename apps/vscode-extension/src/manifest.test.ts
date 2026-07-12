@@ -19,6 +19,8 @@ describe("extension manifest", () => {
   it("gates execution-sensitive settings behind Workspace Trust", () => {
     expect(manifest.capabilities?.untrustedWorkspaces?.supported).toBe("limited");
     expect(manifest.capabilities?.untrustedWorkspaces?.restrictedConfigurations).toContain("orqenly.codexPath");
+    expect(manifest.capabilities?.untrustedWorkspaces?.restrictedConfigurations).toContain("orqenly.claudePath");
+    expect(manifest.capabilities?.untrustedWorkspaces?.restrictedConfigurations).toContain("orqenly.provider");
   });
 
   it("exposes onboarding, diagnostics, logs, and credential cleanup", () => {
@@ -26,6 +28,9 @@ describe("extension manifest", () => {
     expect(commands).toEqual(expect.arrayContaining([
       "orqenly.installCodex",
       "orqenly.connectCodex",
+      "orqenly.installClaude",
+      "orqenly.connectClaude",
+      "orqenly.configureAnthropicApiKey",
       "orqenly.runDoctor",
       "orqenly.showLogs",
       "orqenly.clearCredentials",

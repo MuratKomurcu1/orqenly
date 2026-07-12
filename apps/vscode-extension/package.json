@@ -2,7 +2,7 @@
   "name": "orqenly",
   "displayName": "Orqenly — Your AI Engineering Team",
   "description": "A security-gated team of specialized AI engineers inside VS Code",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "publisher": "MuratKomurrcu",
   "repository": {
@@ -21,6 +21,8 @@
     "agents",
     "codex",
     "chatgpt",
+    "claude",
+    "anthropic",
     "multi-agent",
     "code review",
     "security",
@@ -51,6 +53,8 @@
   "activationEvents": [
     "onView:orqenly.panel",
     "onCommand:orqenly.configureApiKey",
+    "onCommand:orqenly.configureAnthropicApiKey",
+    "onCommand:orqenly.connectClaude",
     "onCommand:orqenly.connectGitHub"
   ],
   "main": "dist/extension.js",
@@ -58,16 +62,19 @@
     "untrustedWorkspaces": {
       "supported": "limited",
       "description": "Analysis is visible, but agent execution and workspace changes require Workspace Trust.",
-      "restrictedConfigurations": ["orqenly.model", "orqenly.maxIterations", "orqenly.codexPath"]
+      "restrictedConfigurations": ["orqenly.provider", "orqenly.model", "orqenly.claudeModel", "orqenly.maxIterations", "orqenly.codexPath", "orqenly.claudePath"]
     }
   },
   "contributes": {
     "commands": [
       { "command": "orqenly.configureApiKey", "title": "Orqenly: Configure OpenAI API Key" },
+      { "command": "orqenly.configureAnthropicApiKey", "title": "Orqenly: Configure Anthropic API Key" },
       { "command": "orqenly.connectGitHub", "title": "Orqenly: Connect GitHub" },
       { "command": "orqenly.openPanel", "title": "Orqenly: Open Panel" },
       { "command": "orqenly.installCodex", "title": "Orqenly: Install Codex CLI" },
       { "command": "orqenly.connectCodex", "title": "Orqenly: Sign In with ChatGPT" },
+      { "command": "orqenly.installClaude", "title": "Orqenly: Install Claude Code" },
+      { "command": "orqenly.connectClaude", "title": "Orqenly: Sign In with Claude" },
       { "command": "orqenly.runDoctor", "title": "Orqenly: Test Connection" },
       { "command": "orqenly.showLogs", "title": "Orqenly: Show Logs" },
       { "command": "orqenly.clearCredentials", "title": "Orqenly: Clear Stored Credentials" }
@@ -85,10 +92,27 @@
     "configuration": {
       "title": "Orqenly",
       "properties": {
+        "orqenly.provider": {
+          "type": "string",
+          "enum": ["auto", "codex", "claude", "openai-api"],
+          "enumDescriptions": [
+            "Use a configured OpenAI API key, then Codex, then Claude.",
+            "Use the ChatGPT-authenticated Codex CLI.",
+            "Use Claude Code with a Claude login or Anthropic API key.",
+            "Use the OpenAI Agents SDK with an API key."
+          ],
+          "default": "auto",
+          "description": "Model provider used by the Orqenly engineering team."
+        },
         "orqenly.model": {
           "type": "string",
           "default": "gpt-5.6",
           "description": "OpenAI model used by the coordinator and specialists. Pin a snapshot for production evals."
+        },
+        "orqenly.claudeModel": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Claude model alias or full model ID. Empty uses the Claude Code account default."
         },
         "orqenly.maxIterations": {
           "type": "number",
@@ -101,6 +125,11 @@
           "type": "string",
           "default": "codex",
           "description": "Codex CLI executable name or absolute path."
+        },
+        "orqenly.claudePath": {
+          "type": "string",
+          "default": "claude",
+          "description": "Claude Code executable name or absolute path."
         }
       }
     }

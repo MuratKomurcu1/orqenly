@@ -14,7 +14,7 @@
 
 Orqenly is a local-first multi-agent engineering system for building, reviewing, testing, and diagnosing software projects. It coordinates five specialist agents, cross-reviews their findings, and applies approved actions through a deterministic security broker.
 
-Orqenly uses your own ChatGPT-authenticated Codex CLI session or, optionally, your own OpenAI API key. The publisher does not operate an intermediary account service and does not collect telemetry.
+Orqenly works with your own ChatGPT-authenticated Codex CLI session, Claude Code account, OpenAI API key, or Anthropic API key. The provider is selectable per user, and Auto mode chooses an available connection. The publisher does not operate an intermediary account service and does not collect telemetry.
 
 ## Engineering team
 
@@ -44,12 +44,12 @@ The specialists analyze in parallel, review one another's evidence, and report t
 Install [Orqenly from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MuratKomurrcu.orqenly), then open a project folder in Visual Studio Code.
 
 1. Open **Orqenly** in the Secondary Side Bar.
-2. Follow the connection banner to install Codex CLI if needed.
-3. Sign in with your eligible ChatGPT account.
+2. Choose Codex / ChatGPT, Claude, OpenAI API, or Auto from the provider menu.
+3. Follow the connection banner to install and sign in to the selected CLI when needed.
 4. Choose a workflow and approval policy.
 5. Describe the engineering outcome and run the team.
 
-An OpenAI API key is optional. When configured, it is stored in Visual Studio Code SecretStorage.
+OpenAI and Anthropic API keys are optional. When configured, they are stored in Visual Studio Code SecretStorage. Orqenly never copies Codex or Claude CLI session credentials.
 
 ## Approval policies
 
@@ -78,7 +78,7 @@ The generated extension is written to `apps/vscode-extension/orqenly-<version>.v
 
 Read the [architecture](docs/ARCHITECTURE.md), [security model](docs/SECURITY.md), [evaluation strategy](docs/EVALS.md), [privacy policy](PRIVACY.md) and [terms of use](TERMS.md). Vulnerabilities should be reported privately through [GitHub Security Advisories](https://github.com/MuratKomurcu1/orqenly/security/advisories/new).
 
-Orqenly is an independent product and is not an official OpenAI, Microsoft, GitHub or Visual Studio Code extension.
+Orqenly is an independent product and is not an official OpenAI, Anthropic, Microsoft, GitHub or Visual Studio Code extension.
 
 ## License
 

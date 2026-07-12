@@ -21,7 +21,7 @@ Manual publication is also supported: build the VSIX and upload it from the Visu
 
 - `npm run check` passes.
 - A clean VS Code profile passes installation and activation tests.
-- Codex/ChatGPT and optional API-key provider paths both pass smoke tests.
+- Codex/ChatGPT, Claude Code, OpenAI API, and Anthropic API provider paths pass their applicable smoke tests.
 - Workspace Trust, approval modes, GitHub auth, cancellation, and failure states are exercised.
 - No secret, local path, private repository content, source map, or development dependency is present in the VSIX.
 - Version and changelog are updated.

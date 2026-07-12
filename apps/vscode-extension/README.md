@@ -2,24 +2,25 @@
 
 Orqenly is a local-first multi-agent engineering console for Visual Studio Code. It coordinates security, LLM, data, backend, and frontend specialists, then applies approved changes through a deterministic workspace broker.
 
-> This is an independent product and is not an official OpenAI, Microsoft, GitHub, or Visual Studio Code extension.
+> This is an independent product and is not an official OpenAI, Anthropic, Microsoft, GitHub, or Visual Studio Code extension.
 
 ## Requirements
 
 - Visual Studio Code 1.106 or later
 - Node.js 22 or later
-- An eligible ChatGPT plan with Codex access
-- Codex CLI installed and signed in with ChatGPT
+- A ChatGPT plan with Codex access, a Claude account, an OpenAI API key, or an Anthropic API key
+- Codex CLI or Claude Code when using a subscription-based provider
 
-Orqenly includes guided Codex installation and sign-in. An OpenAI API key is optional.
+Orqenly includes guided Codex and Claude Code installation and sign-in. API keys are optional.
 
 ## Getting started
 
 1. Open a project folder and trust the workspace.
 2. Open Orqenly in the Secondary Side Bar.
-3. Follow the connection banner to install Codex or sign in with ChatGPT.
-4. Select Build, Review, Test, Debug, or Plan.
-5. Choose an approval policy and run the engineering team.
+3. Choose Auto, Codex / ChatGPT, Claude, or OpenAI API from the provider menu.
+4. Follow the connection banner to install or sign in to the selected provider.
+5. Select Build, Review, Test, Debug, or Plan.
+6. Choose an approval policy and run the engineering team.
 
 ## Approval policies
 
@@ -31,28 +32,31 @@ Workspace boundaries, path validation, command allowlists, shell-free execution,
 
 ## Connections
 
-Orqenly uses the user's own ChatGPT-authenticated Codex CLI session. Usage limits belong to the user's ChatGPT plan. The extension does not copy Codex credentials.
+Orqenly uses the user's own ChatGPT-authenticated Codex CLI session, Claude Code session, or optional provider API key. Usage limits and billing belong to the selected provider account. The extension does not copy Codex or Claude credentials.
 
-GitHub context is optional and uses Visual Studio Code authentication. An optional OpenAI API key can be stored in Visual Studio Code SecretStorage.
+GitHub context is optional and uses Visual Studio Code authentication. Optional OpenAI and Anthropic API keys are stored in Visual Studio Code SecretStorage.
 
 ## Commands
 
 - `Orqenly: Open Panel`
 - `Orqenly: Install Codex CLI`
 - `Orqenly: Sign In with ChatGPT`
+- `Orqenly: Install Claude Code`
+- `Orqenly: Sign In with Claude`
 - `Orqenly: Test Connection`
 - `Orqenly: Connect GitHub`
 - `Orqenly: Configure OpenAI API Key`
+- `Orqenly: Configure Anthropic API Key`
 - `Orqenly: Clear Stored Credentials`
 - `Orqenly: Show Logs`
 
 ## Privacy and security
 
-The publisher does not operate an Orqenly account service and does not collect telemetry. Task context is sent directly to OpenAI using the user's Codex or API credentials. GitHub metadata is included only when selected. See `PRIVACY.md`, `TERMS.md`, and `SECURITY.md` in the extension package.
+The publisher does not operate an Orqenly account service and does not collect telemetry. Task context is sent directly to OpenAI or Anthropic through the provider selected by the user. Claude runs have Claude's file, command, plugin, skill, hook, and MCP tools disabled; all proposed actions remain behind Orqenly's approval and broker controls. GitHub metadata is included only when selected. See `PRIVACY.md`, `TERMS.md`, and `SECURITY.md` in the extension package.
 
 ## Troubleshooting
 
-Run `Orqenly: Test Connection`, then inspect `Orqenly: Show Logs`. Configure `orqenly.codexPath` when Codex is installed outside the system PATH.
+Run `Orqenly: Test Connection`, then inspect `Orqenly: Show Logs`. Configure `orqenly.codexPath` or `orqenly.claudePath` when a CLI is installed outside the system PATH.
 
 ## Support and source
 

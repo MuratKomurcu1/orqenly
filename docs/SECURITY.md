@@ -16,8 +16,9 @@
 - Processes use `spawn` with `shell: false`, hidden windows, a 120-second timeout, and an executable allowlist.
 - Shell metacharacters, command substitution, force flags, and verification bypass flags are rejected.
 - VS Code execution requires Workspace Trust.
-- OpenAI keys and GitHub tokens use VS Code SecretStorage.
-- Sensitive trace payloads are disabled unless `PROJECT_BRAIN_TRACING=full` is explicitly selected.
+- OpenAI keys, Anthropic keys, and GitHub tokens use VS Code SecretStorage.
+- Codex runs are read-only; Claude runs use plan mode with all Claude tools and customizations disabled.
+- Sensitive trace payloads are disabled unless `ORQENLY_TRACING=full` is explicitly selected.
 
 ## Autonomous mode
 

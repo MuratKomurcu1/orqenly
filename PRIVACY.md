@@ -8,9 +8,11 @@ Orqenly is a local-first Visual Studio Code extension. The publisher does not op
 
 The extension reads files inside the workspace selected in Visual Studio Code to build task context. Local command execution and approved file writes are performed on the user's machine. Orqenly logs contain run status and error messages, but intentionally exclude task prompts, source file contents, model outputs, API keys, and access tokens.
 
-## OpenAI and Codex
+## Model providers
 
-When the user runs an engineering task, selected task context and instructions are sent to OpenAI through the user's authenticated Codex CLI session or optional OpenAI API key. OpenAI's terms and privacy policy govern that processing. Orqenly does not read or copy Codex authentication credentials.
+When the user runs an engineering task, selected task context and instructions are sent directly to the selected provider: OpenAI through Codex or an OpenAI API key, or Anthropic through Claude Code or an Anthropic API key. The selected provider's terms and privacy policy govern that processing. Orqenly does not read or copy Codex or Claude CLI authentication credentials.
+
+Claude Code runs receive an Orqenly-generated workspace digest through standard input. Claude's file, command, skill, plugin, hook, and MCP tools are disabled for these runs. Proposed actions return to Orqenly and remain subject to its approval policy and deterministic broker.
 
 ## GitHub
 
@@ -18,11 +20,11 @@ GitHub connection is optional. The access token is stored in Visual Studio Code 
 
 ## Credentials
 
-Optional OpenAI API keys and GitHub tokens are stored using Visual Studio Code SecretStorage and are never written to the workspace. Users can run **Orqenly: Clear Stored Credentials** at any time. Codex sign-out is managed by the shared Codex CLI.
+Optional OpenAI and Anthropic API keys and GitHub tokens are stored using Visual Studio Code SecretStorage and are never written to the workspace. Users can run **Orqenly: Clear Stored Credentials** at any time. Codex and Claude sign-out are managed by their shared CLIs.
 
 ## Retention and deletion
 
-Orqenly does not retain server-side data. Draft panel state is stored by Visual Studio Code. Users can clear extension data by clearing stored credentials and uninstalling the extension. OpenAI and GitHub retention are governed by their respective services and account settings.
+Orqenly does not retain server-side data. Draft panel state is stored by Visual Studio Code. Users can clear extension data by clearing stored credentials and uninstalling the extension. OpenAI, Anthropic, and GitHub retention are governed by their respective services and account settings.
 
 ## Contact
 

@@ -3,13 +3,17 @@ import type { ApprovalMode, ProposedAction, TaskMode } from "@orqenly/contracts"
 import {
   createTask,
   createDefaultOrchestrator,
+  getClaudeCliStatus,
   getCodexCliStatus,
-  verifyCodexConnection,
+  parseProviderPreference,
+  verifyProviderConnection,
   runEngineeringLoop,
   type LoopIteration,
+  type ProviderPreference,
 } from "@orqenly/core";
 
 const apiKeySecret = "orqenly.openaiApiKey";
+const anthropicApiKeySecret = "orqenly.anthropicApiKey";
 
 interface RunMessage {
   type: "run";
@@ -18,9 +22,10 @@ interface RunMessage {
   approvalMode: ApprovalMode;
   includeGitHub: boolean;
   allowResearch: boolean;
+  provider: ProviderPreference;
 }
 
-class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
+class OrqenlyViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private running = false;
   private abortController: AbortController | undefined;
@@ -39,17 +44,33 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
   }
 
   private async postEnvironment(): Promise<void> {
-    const codexPath = vscode.workspace.getConfiguration("orqenly").get("codexPath", "codex");
-    const [key, github, codex] = await Promise.all([
+    const config = vscode.workspace.getConfiguration("orqenly");
+    const codexPath = config.get("codexPath", "codex");
+    const claudePath = config.get("claudePath", "claude");
+    const preference = parseProviderPreference(config.get("provider", "auto"));
+    const [key, anthropicKey, github, codex, claude] = await Promise.all([
       this.context.secrets.get(apiKeySecret),
+      this.context.secrets.get(anthropicApiKeySecret),
       this.context.secrets.get("orqenly.githubToken"),
       getCodexCliStatus(codexPath),
+      getClaudeCliStatus(claudePath),
     ]);
+    const availability = {
+      "openai-api": Boolean(key),
+      codex: codex.authenticated,
+      claude: Boolean(anthropicKey || claude.authenticated),
+    };
+    const active = preference === "auto"
+      ? availability["openai-api"] ? "openai-api" : availability.codex ? "codex" : availability.claude ? "claude" : undefined
+      : preference;
+    const labels = { "openai-api": "OpenAI API", codex: "Codex / ChatGPT", claude: "Claude" } as const;
     this.post({
       type: "environment",
-      provider: key ? "OpenAI API" : codex.authenticated ? "Codex / ChatGPT" : "Not connected",
-      connected: Boolean(key || codex.authenticated),
+      provider: active ? labels[active] : "Not connected",
+      preference,
+      connected: active ? availability[active] : false,
       codex,
+      claude: { ...claude, authenticated: availability.claude },
       github: Boolean(github),
       workspace: vscode.workspace.workspaceFolders?.[0]?.name ?? "No workspace",
     });
@@ -63,6 +84,17 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
     }
     if ((message as { type: string }).type === "configureKey") {
       await vscode.commands.executeCommand("orqenly.configureApiKey");
+      await this.postEnvironment();
+      return;
+    }
+    if ((message as { type: string }).type === "configureAnthropicKey") {
+      await vscode.commands.executeCommand("orqenly.configureAnthropicApiKey");
+      await this.postEnvironment();
+      return;
+    }
+    if ((message as { type: string }).type === "selectProvider") {
+      const provider = parseProviderPreference((message as { provider?: string }).provider);
+      await vscode.workspace.getConfiguration("orqenly").update("provider", provider, vscode.ConfigurationTarget.Global);
       await this.postEnvironment();
       return;
     }
@@ -87,6 +119,30 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
       });
       terminal.show();
       this.output.appendLine("Opened ChatGPT sign-in through Codex CLI.");
+      const watcher = vscode.window.onDidCloseTerminal((closed) => {
+        if (closed === terminal) {
+          watcher.dispose();
+          void this.postEnvironment();
+        }
+      });
+      return;
+    }
+    if ((message as { type: string }).type === "installClaude") {
+      const terminal = vscode.window.createTerminal({ name: "Orqenly Claude Setup" });
+      terminal.show();
+      terminal.sendText("npm install -g @anthropic-ai/claude-code", true);
+      this.output.appendLine("Opened Claude Code installation in the integrated terminal.");
+      return;
+    }
+    if ((message as { type: string }).type === "connectClaude") {
+      const claudePath = vscode.workspace.getConfiguration("orqenly").get("claudePath", "claude");
+      const terminal = vscode.window.createTerminal({
+        name: "Orqenly Claude Sign In",
+        shellPath: claudePath,
+        shellArgs: ["auth", "login", "--claudeai"],
+      });
+      terminal.show();
+      this.output.appendLine("Opened Claude subscription sign-in through Claude Code.");
       const watcher = vscode.window.onDidCloseTerminal((closed) => {
         if (closed === terminal) {
           watcher.dispose();
@@ -143,19 +199,28 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
     this.output.appendLine(`[${new Date().toISOString()}] Run started (${message.mode}, approval=${message.approvalMode}).`);
     this.post({ type: "started", agents: ["Security", "LLM", "Data", "Backend", "Frontend"] });
     const previousKey = process.env.OPENAI_API_KEY;
+    const previousAnthropicKey = process.env.ANTHROPIC_API_KEY;
     const previousGitHubToken = process.env.GITHUB_TOKEN;
-    const previousModel = process.env.PROJECT_BRAIN_MODEL;
-    const previousCodexPath = process.env.PROJECT_BRAIN_CODEX_PATH;
+    const previousModel = process.env.ORQENLY_OPENAI_MODEL;
+    const previousCodexPath = process.env.ORQENLY_CODEX_PATH;
+    const previousClaudePath = process.env.ORQENLY_CLAUDE_PATH;
+    const previousClaudeModel = process.env.ORQENLY_CLAUDE_MODEL;
+    const previousProvider = process.env.ORQENLY_PROVIDER;
     if (key) process.env.OPENAI_API_KEY = key;
     try {
       const config = vscode.workspace.getConfiguration("orqenly");
-      process.env.PROJECT_BRAIN_CODEX_PATH = config.get("codexPath", "codex");
+      process.env.ORQENLY_CODEX_PATH = config.get("codexPath", "codex");
+      process.env.ORQENLY_CLAUDE_PATH = config.get("claudePath", "claude");
+      process.env.ORQENLY_CLAUDE_MODEL = config.get("claudeModel", "");
+      process.env.ORQENLY_PROVIDER = message.provider;
+      const anthropicKey = await this.context.secrets.get(anthropicApiKeySecret);
+      if (anthropicKey) process.env.ANTHROPIC_API_KEY = anthropicKey;
       const githubToken = message.includeGitHub
         ? await this.context.secrets.get("orqenly.githubToken")
         : undefined;
-      if (key) process.env.PROJECT_BRAIN_MODEL = config.get("model", "gpt-5.6");
+      if (key) process.env.ORQENLY_OPENAI_MODEL = config.get("model", "gpt-5.6");
       if (githubToken) process.env.GITHUB_TOKEN = githubToken;
-      const orchestrator = await createDefaultOrchestrator();
+      const orchestrator = await createDefaultOrchestrator(message.provider);
       const task = createTask(message.prompt, workspace.uri.fsPath, message.mode);
       const result = await runEngineeringLoop(
         orchestrator,
@@ -182,12 +247,20 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
     } finally {
       if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
       else process.env.OPENAI_API_KEY = previousKey;
+      if (previousAnthropicKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = previousAnthropicKey;
       if (previousGitHubToken === undefined) delete process.env.GITHUB_TOKEN;
       else process.env.GITHUB_TOKEN = previousGitHubToken;
-      if (previousModel === undefined) delete process.env.PROJECT_BRAIN_MODEL;
-      else process.env.PROJECT_BRAIN_MODEL = previousModel;
-      if (previousCodexPath === undefined) delete process.env.PROJECT_BRAIN_CODEX_PATH;
-      else process.env.PROJECT_BRAIN_CODEX_PATH = previousCodexPath;
+      if (previousModel === undefined) delete process.env.ORQENLY_OPENAI_MODEL;
+      else process.env.ORQENLY_OPENAI_MODEL = previousModel;
+      if (previousCodexPath === undefined) delete process.env.ORQENLY_CODEX_PATH;
+      else process.env.ORQENLY_CODEX_PATH = previousCodexPath;
+      if (previousClaudePath === undefined) delete process.env.ORQENLY_CLAUDE_PATH;
+      else process.env.ORQENLY_CLAUDE_PATH = previousClaudePath;
+      if (previousClaudeModel === undefined) delete process.env.ORQENLY_CLAUDE_MODEL;
+      else process.env.ORQENLY_CLAUDE_MODEL = previousClaudeModel;
+      if (previousProvider === undefined) delete process.env.ORQENLY_PROVIDER;
+      else process.env.ORQENLY_PROVIDER = previousProvider;
       this.abortController = undefined;
       this.running = false;
     }
@@ -205,9 +278,9 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; }
     body { margin: 0; color: var(--vscode-foreground); background: var(--vscode-sideBar-background); font-family: var(--vscode-font-family); font-size: 13px; line-height: 1.45; }
-    button, textarea, input { font: inherit; letter-spacing: 0; }
+    button, textarea, input, select { font: inherit; letter-spacing: 0; }
     button { color: inherit; cursor: pointer; }
-    button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+    button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
     .shell { width: 100%; min-width: 220px; }
     .topbar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; min-height: 52px; padding: 9px 12px; border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border)); background: var(--vscode-sideBar-background); }
     .brand { display: flex; align-items: center; min-width: 0; gap: 9px; flex: 1; }
@@ -234,6 +307,8 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
     .section + .section { padding-top: 13px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border)); }
     .section-label { display: flex; align-items: center; justify-content: space-between; margin: 0 0 7px; color: var(--vscode-descriptionForeground); font-size: 11px; font-weight: 600; text-transform: uppercase; }
     .counter { font-weight: 400; text-transform: none; }
+    .provider-picker { display: grid; grid-template-columns: minmax(72px, auto) minmax(0, 1fr); align-items: center; gap: 9px; margin-bottom: 9px; color: var(--vscode-descriptionForeground); font-size: 11px; }
+    .provider-picker select { width: 100%; height: 30px; padding: 0 7px; border: 1px solid var(--vscode-dropdown-border, var(--vscode-input-border)); border-radius: 4px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); }
     .mode-tabs { display: grid; grid-template-columns: repeat(5, minmax(42px, 1fr)); height: 30px; margin-bottom: 9px; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); border-radius: 4px; overflow: hidden; }
     .mode-tab { min-width: 0; padding: 0 3px; border: 0; border-right: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); background: var(--vscode-input-background); color: var(--vscode-descriptionForeground); font-size: 11px; }
     .mode-tab:last-child { border-right: 0; }
@@ -326,6 +401,7 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
       </section>
       <section class="section">
         <div class="section-label">Execution</div>
+        <label class="provider-picker"><span>Provider</span><select id="providerSelect" aria-label="Model provider"><option value="auto">Auto</option><option value="codex">Codex / ChatGPT</option><option value="claude">Claude</option><option value="openai-api">OpenAI API</option></select></label>
         <div class="approval" role="group" aria-label="Approval mode">
           <button class="approval-button active" data-approval="ask">Ask</button>
           <button class="approval-button" data-approval="session">Session</button>
@@ -363,15 +439,17 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
     const saved = vscode.getState() || {};
     let mode = saved.mode || 'build';
     let approvalMode = saved.approvalMode || 'ask';
+    let providerPreference = saved.provider || 'auto';
     let running = false;
     let setupAction = 'connectCodex';
     const prompt = byId('prompt');
     prompt.value = saved.prompt || '';
     byId('research').checked = Boolean(saved.research);
     byId('includeGitHub').checked = Boolean(saved.includeGitHub);
+    byId('providerSelect').value = providerPreference;
 
     function persist() {
-      vscode.setState({ mode, approvalMode, prompt: prompt.value, research: byId('research').checked, includeGitHub: byId('includeGitHub').checked });
+      vscode.setState({ mode, approvalMode, provider: providerPreference, prompt: prompt.value, research: byId('research').checked, includeGitHub: byId('includeGitHub').checked });
     }
     function selectGroup(selector, attribute, value) {
       document.querySelectorAll(selector).forEach((button) => {
@@ -469,7 +547,7 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
         return;
       }
       persist();
-      vscode.postMessage({ type: 'run', prompt: prompt.value, mode, approvalMode, allowResearch: byId('research').checked, includeGitHub: byId('includeGitHub').checked });
+      vscode.postMessage({ type: 'run', prompt: prompt.value, mode, approvalMode, provider: providerPreference, allowResearch: byId('research').checked, includeGitHub: byId('includeGitHub').checked });
     }
 
     selectGroup('.mode-tab', 'mode', mode);
@@ -481,6 +559,11 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
     prompt.addEventListener('keydown', (event) => { if (event.ctrlKey && event.key === 'Enter') run(); });
     byId('research').addEventListener('change', persist);
     byId('includeGitHub').addEventListener('change', persist);
+    byId('providerSelect').addEventListener('change', () => {
+      providerPreference = byId('providerSelect').value;
+      persist();
+      vscode.postMessage({ type: 'selectProvider', provider: providerPreference });
+    });
     byId('key').addEventListener('click', () => vscode.postMessage({ type: 'configureKey' }));
     byId('github').addEventListener('click', () => vscode.postMessage({ type: 'connectGitHub' }));
     byId('run').addEventListener('click', run);
@@ -490,15 +573,30 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
       if (data.type === 'environment') {
         byId('provider').textContent = data.provider;
         byId('providerDot').classList.toggle('connected', data.connected);
+        providerPreference = data.preference;
+        byId('providerSelect').value = providerPreference;
+        persist();
         byId('workspace').textContent = data.workspace;
         byId('githubState').textContent = data.github ? 'Connected' : 'Not connected';
         const setup = byId('setup');
         setup.hidden = data.connected;
         if (!data.connected) {
-          setupAction = data.codex.installed ? 'connectCodex' : 'installCodex';
-          byId('setupTitle').textContent = data.codex.installed ? 'Sign in with ChatGPT' : 'Codex CLI required';
-          byId('setupCopy').textContent = data.codex.installed ? 'Codex is installed. Complete ChatGPT sign-in to use your plan.' : 'Install the official Codex CLI, then sign in with your ChatGPT account.';
-          byId('setupPrimary').textContent = data.codex.installed ? 'Sign in' : 'Install Codex';
+          if (providerPreference === 'openai-api') {
+            setupAction = 'configureKey';
+            byId('setupTitle').textContent = 'OpenAI API key required';
+            byId('setupCopy').textContent = 'Store your own API key securely in VS Code SecretStorage.';
+            byId('setupPrimary').textContent = 'Configure key';
+          } else if (providerPreference === 'claude' || (providerPreference === 'auto' && !data.codex.installed && data.claude.installed)) {
+            setupAction = data.claude.installed ? 'connectClaude' : 'installClaude';
+            byId('setupTitle').textContent = data.claude.installed ? 'Sign in with Claude' : 'Claude Code required';
+            byId('setupCopy').textContent = data.claude.installed ? 'Claude Code is installed. Sign in with your Claude subscription.' : 'Install the official Claude Code CLI, then sign in to your Anthropic account.';
+            byId('setupPrimary').textContent = data.claude.installed ? 'Sign in' : 'Install Claude';
+          } else {
+            setupAction = data.codex.installed ? 'connectCodex' : 'installCodex';
+            byId('setupTitle').textContent = data.codex.installed ? 'Sign in with ChatGPT' : 'Codex CLI required';
+            byId('setupCopy').textContent = data.codex.installed ? 'Codex is installed. Complete ChatGPT sign-in to use your plan.' : 'Install the official Codex CLI, then sign in with your ChatGPT account.';
+            byId('setupPrimary').textContent = data.codex.installed ? 'Sign in' : 'Install Codex';
+          }
         }
       } else if (data.type === 'started') {
         setRunning(true);
@@ -531,7 +629,7 @@ class ProjectBrainViewProvider implements vscode.WebviewViewProvider {
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Orqenly", { log: true });
-  const provider = new ProjectBrainViewProvider(context, output);
+  const provider = new OrqenlyViewProvider(context, output);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("orqenly.panel", provider),
     vscode.commands.registerCommand("orqenly.configureApiKey", async () => {
@@ -544,6 +642,18 @@ export function activate(context: vscode.ExtensionContext): void {
       if (key?.trim()) {
         await context.secrets.store(apiKeySecret, key.trim());
         void vscode.window.showInformationMessage("Orqenly API key stored securely.");
+      }
+    }),
+    vscode.commands.registerCommand("orqenly.configureAnthropicApiKey", async () => {
+      const key = await vscode.window.showInputBox({
+        title: "Anthropic API Key",
+        prompt: "Optional. Stored only in VS Code SecretStorage on this machine.",
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (key?.trim()) {
+        await context.secrets.store(anthropicApiKeySecret, key.trim());
+        void vscode.window.showInformationMessage("Orqenly Anthropic API key stored securely.");
       }
     }),
     vscode.commands.registerCommand("orqenly.connectGitHub", async () => {
@@ -563,24 +673,68 @@ export function activate(context: vscode.ExtensionContext): void {
       const codexPath = vscode.workspace.getConfiguration("orqenly").get("codexPath", "codex");
       vscode.window.createTerminal({ name: "Orqenly Sign In", shellPath: codexPath, shellArgs: ["login"] }).show();
     }),
+    vscode.commands.registerCommand("orqenly.installClaude", async () => {
+      const terminal = vscode.window.createTerminal({ name: "Orqenly Claude Setup" });
+      terminal.show();
+      terminal.sendText("npm install -g @anthropic-ai/claude-code", true);
+    }),
+    vscode.commands.registerCommand("orqenly.connectClaude", () => {
+      const claudePath = vscode.workspace.getConfiguration("orqenly").get("claudePath", "claude");
+      vscode.window.createTerminal({
+        name: "Orqenly Claude Sign In",
+        shellPath: claudePath,
+        shellArgs: ["auth", "login", "--claudeai"],
+      }).show();
+    }),
     vscode.commands.registerCommand("orqenly.runDoctor", async () => {
       const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
       if (!workspace) throw new Error("Open a workspace folder first");
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Orqenly connection test" }, async () => {
-        const result = await verifyCodexConnection(workspace);
-        void vscode.window.showInformationMessage(`Orqenly connected through ${result.provider}.`);
+        const config = vscode.workspace.getConfiguration("orqenly");
+        const preference = parseProviderPreference(config.get("provider", "auto"));
+        const previous = {
+          openaiKey: process.env.OPENAI_API_KEY,
+          anthropicKey: process.env.ANTHROPIC_API_KEY,
+          codexPath: process.env.ORQENLY_CODEX_PATH,
+          claudePath: process.env.ORQENLY_CLAUDE_PATH,
+          claudeModel: process.env.ORQENLY_CLAUDE_MODEL,
+        };
+        const [openaiKey, anthropicKey] = await Promise.all([
+          context.secrets.get(apiKeySecret),
+          context.secrets.get(anthropicApiKeySecret),
+        ]);
+        if (openaiKey) process.env.OPENAI_API_KEY = openaiKey;
+        if (anthropicKey) process.env.ANTHROPIC_API_KEY = anthropicKey;
+        process.env.ORQENLY_CODEX_PATH = config.get("codexPath", "codex");
+        process.env.ORQENLY_CLAUDE_PATH = config.get("claudePath", "claude");
+        process.env.ORQENLY_CLAUDE_MODEL = config.get("claudeModel", "");
+        try {
+          const result = await verifyProviderConnection(workspace, preference);
+          void vscode.window.showInformationMessage(`Orqenly connected through ${result.provider}.`);
+        } finally {
+          const restore = (name: string, value: string | undefined) => {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+          };
+          restore("OPENAI_API_KEY", previous.openaiKey);
+          restore("ANTHROPIC_API_KEY", previous.anthropicKey);
+          restore("ORQENLY_CODEX_PATH", previous.codexPath);
+          restore("ORQENLY_CLAUDE_PATH", previous.claudePath);
+          restore("ORQENLY_CLAUDE_MODEL", previous.claudeModel);
+        }
       });
     }),
     vscode.commands.registerCommand("orqenly.showLogs", () => output.show(true)),
     vscode.commands.registerCommand("orqenly.clearCredentials", async () => {
       const choice = await vscode.window.showWarningMessage(
-        "Remove the optional OpenAI API key and GitHub token stored by Orqenly? This does not sign out the shared Codex CLI session.",
+        "Remove the optional OpenAI and Anthropic API keys plus the GitHub token stored by Orqenly? This does not sign out shared Codex or Claude CLI sessions.",
         { modal: true },
         "Clear credentials",
       );
       if (choice === "Clear credentials") {
         await Promise.all([
           context.secrets.delete(apiKeySecret),
+          context.secrets.delete(anthropicApiKeySecret),
           context.secrets.delete("orqenly.githubToken"),
         ]);
         output.appendLine("Orqenly credentials cleared from VS Code SecretStorage.");

@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -16,63 +15,13 @@ import {
 import { coordinatorPrompt, rolePrompts } from "./prompts.js";
 import { buildWorkspaceDigest } from "./workspace.js";
 import type { Orchestrator } from "./loop.js";
-
-interface CommandResult {
-  code: number;
-  output: string;
-}
+import { runCliCommand } from "./cli-process.js";
 
 export interface CodexCliStatus {
   installed: boolean;
   authenticated: boolean;
   version?: string;
   detail: string;
-}
-
-function runCommand(
-  program: string,
-  args: string[],
-  cwd: string,
-  timeoutMs: number,
-  signal?: AbortSignal,
-): Promise<CommandResult> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException("Operation aborted", "AbortError"));
-      return;
-    }
-    const child = spawn(program, args, {
-      cwd,
-      shell: false,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, OPENAI_API_KEY: undefined },
-    });
-    let output = "";
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill();
-    }, timeoutMs);
-    const abort = () => child.kill();
-    signal?.addEventListener("abort", abort, { once: true });
-    child.stdout.on("data", (data: Buffer) => { output += data.toString(); });
-    child.stderr.on("data", (data: Buffer) => { output += data.toString(); });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      if (signal?.aborted) {
-        reject(new DOMException("Operation aborted", "AbortError"));
-        return;
-      }
-      if (timedOut) {
-        reject(new Error(`Process timed out after ${timeoutMs}ms`));
-        return;
-      }
-      resolve({ code: code ?? 1, output: output.slice(-100_000) });
-    });
-  });
 }
 
 async function codexStructuredRun<T>(
@@ -86,8 +35,8 @@ async function codexStructuredRun<T>(
   const outputPath = path.join(temp, "output.json");
   try {
     await writeFile(schemaPath, JSON.stringify(z.toJSONSchema(schema), null, 2), "utf8");
-    const codexPath = process.env.PROJECT_BRAIN_CODEX_PATH ?? "codex";
-    const result = await runCommand(codexPath, [
+    const codexPath = process.env.ORQENLY_CODEX_PATH ?? "codex";
+    const result = await runCliCommand(codexPath, [
       "exec",
       "--ephemeral",
       "--skip-git-repo-check",
@@ -97,7 +46,12 @@ async function codexStructuredRun<T>(
       "--output-last-message", outputPath,
       "--cd", workspaceRoot,
       prompt,
-    ], workspaceRoot, 15 * 60_000, signal);
+    ], {
+      cwd: workspaceRoot,
+      timeoutMs: 15 * 60_000,
+      signal,
+      env: { ...process.env, OPENAI_API_KEY: undefined },
+    });
     if (result.code !== 0) {
       throw new Error(`Codex CLI failed with exit code ${result.code}: ${result.output}`);
     }
@@ -108,11 +62,11 @@ async function codexStructuredRun<T>(
   }
 }
 
-export async function getCodexCliStatus(codexPath = process.env.PROJECT_BRAIN_CODEX_PATH ?? "codex"): Promise<CodexCliStatus> {
+export async function getCodexCliStatus(codexPath = process.env.ORQENLY_CODEX_PATH ?? "codex"): Promise<CodexCliStatus> {
   try {
-    const version = await runCommand(codexPath, ["--version"], process.cwd(), 15_000);
+    const version = await runCliCommand(codexPath, ["--version"], { cwd: process.cwd(), timeoutMs: 15_000 });
     if (version.code !== 0) return { installed: false, authenticated: false, detail: version.output.trim() };
-    const login = await runCommand(codexPath, ["login", "status"], process.cwd(), 15_000);
+    const login = await runCliCommand(codexPath, ["login", "status"], { cwd: process.cwd(), timeoutMs: 15_000 });
     const authenticated = login.code === 0 && /logged in using chatgpt/i.test(login.output);
     return {
       installed: true,
@@ -185,13 +139,4 @@ export class CodexCliOrchestrator implements Orchestrator {
       signal,
     );
   }
-}
-
-export async function createDefaultOrchestrator(): Promise<Orchestrator> {
-  if (process.env.OPENAI_API_KEY) {
-    const { ProjectBrainOrchestrator } = await import("./orchestrator.js");
-    return new ProjectBrainOrchestrator();
-  }
-  if (await isCodexChatGptAuthenticated()) return new CodexCliOrchestrator();
-  throw new Error("No OpenAI API key and no ChatGPT-authenticated Codex CLI session were found");
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Agent, Runner, webSearchTool } from "@openai/agents";
+import { z } from "zod";
 import {
   AgentRoleSchema,
   OrchestrationResultSchema,
@@ -13,6 +14,29 @@ import {
 import { coordinatorPrompt, rolePrompts } from "./prompts.js";
 import { buildWorkspaceDigest } from "./workspace.js";
 import { buildGitHubDigest } from "./github.js";
+
+export async function verifyOpenAiConnection(): Promise<{
+  status: "connected";
+  provider: "openai-api";
+}> {
+  const schema = z.object({
+    status: z.literal("connected"),
+    provider: z.literal("openai-api"),
+  });
+  const diagnostic = new Agent({
+    name: "orqenly-connection-diagnostic",
+    instructions: "Return a short confirmation. Do not use tools.",
+    model: process.env.ORQENLY_OPENAI_MODEL ?? "gpt-5.6",
+    outputType: schema,
+  });
+  const result = await new Runner({ tracingDisabled: true }).run(
+    diagnostic,
+    "Confirm that the OpenAI API connection is operational.",
+    { maxTurns: 1 },
+  );
+  if (!result.finalOutput) throw new Error("OpenAI API returned no diagnostic result");
+  return result.finalOutput;
+}
 
 export interface OrchestratorOptions {
   model?: string;
@@ -50,8 +74,8 @@ async function runSpecialist(
     : "";
   const runner = new Runner({
     workflowName: `orqenly-${role}`,
-    tracingDisabled: process.env.PROJECT_BRAIN_TRACING === "off",
-    traceIncludeSensitiveData: process.env.PROJECT_BRAIN_TRACING === "full",
+    tracingDisabled: process.env.ORQENLY_TRACING === "off",
+    traceIncludeSensitiveData: process.env.ORQENLY_TRACING === "full",
   });
   const result = await runner.run(
     agent,
@@ -62,13 +86,13 @@ async function runSpecialist(
   return SpecialistReportSchema.parse(result.finalOutput);
 }
 
-export class ProjectBrainOrchestrator {
+export class OrqenlyOpenAiOrchestrator {
   readonly model: string;
   readonly maxTurns: number;
   readonly githubToken: string | undefined;
 
   constructor(options: OrchestratorOptions = {}) {
-    this.model = options.model ?? process.env.PROJECT_BRAIN_MODEL ?? "gpt-5.6";
+    this.model = options.model ?? process.env.ORQENLY_OPENAI_MODEL ?? "gpt-5.6";
     this.maxTurns = options.maxTurns ?? 12;
     this.githubToken = options.githubToken ?? process.env.GITHUB_TOKEN;
   }
@@ -104,8 +128,8 @@ export class ProjectBrainOrchestrator {
     });
     const runner = new Runner({
       workflowName: "orqenly-coordination",
-      tracingDisabled: process.env.PROJECT_BRAIN_TRACING === "off",
-      traceIncludeSensitiveData: process.env.PROJECT_BRAIN_TRACING === "full",
+      tracingDisabled: process.env.ORQENLY_TRACING === "off",
+      traceIncludeSensitiveData: process.env.ORQENLY_TRACING === "full",
       traceMetadata: { taskId: task.id, mode: task.mode },
     });
     const result = await runner.run(
