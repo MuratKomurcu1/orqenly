@@ -453,9 +453,11 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     .prompt-surface { overflow: visible; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); border-radius: 4px; background: var(--vscode-input-background); }
     .prompt-surface textarea { min-height: 96px; max-height: 34vh; padding: 10px; border: 0; border-radius: 4px 4px 0 0; background: transparent; resize: vertical; }
     .composer-footer { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 5px 6px; border-top: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); }
-    .compact-select, .memory-button, .more summary { height: 28px; min-width: 0; padding: 0 7px; border: 1px solid transparent; border-radius: 4px; color: var(--vscode-descriptionForeground); background: transparent; font-size: 11px; }
+    .compact-select, .memory-button, .more summary { height: 28px; min-width: 0; padding: 0 7px; border: 1px solid transparent; border-radius: 4px; font-size: 11px; }
+    .memory-button, .more summary { color: var(--vscode-foreground); background: transparent; }
     .compact-select:hover, .memory-button:hover, .more summary:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
-    .compact-select { max-width: 116px; }
+    .compact-select { max-width: 116px; border-color: var(--vscode-dropdown-border, var(--vscode-input-border)); color: var(--vscode-dropdown-foreground, var(--vscode-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background)); }
+    .compact-select option { color: var(--vscode-dropdown-foreground, var(--vscode-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background)); }
     .memory-button { white-space: nowrap; }
     .more { position: relative; border: 0; }
     .more summary { display: flex; min-height: 28px; align-items: center; font-weight: 400; list-style: none; }
@@ -516,7 +518,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
               <label class="switch-row"><input type="checkbox" id="includeGitHub"><span class="switch" aria-hidden="true"></span><span class="switch-copy"><span class="switch-title">GitHub context</span><span class="switch-meta" id="githubState">Not connected</span></span></label>
             </div></details>
             <span class="counter" id="counter">0</span>
-            <button class="run" id="run" title="Run team (Ctrl+Enter)"><span id="runLabel">Run</span><span class="run-secondary"></span></button>
+            <button class="run" id="run" title="Run team (Enter)"><span id="runLabel">Run</span><span class="run-secondary"></span></button>
           </div>
         </div>
       </section>
@@ -643,7 +645,12 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     byId('modeSelect').addEventListener('change', () => { mode = byId('modeSelect').value; persist(); });
     byId('approvalSelect').addEventListener('change', () => { approvalMode = byId('approvalSelect').value; persist(); });
     prompt.addEventListener('input', () => { byId('counter').textContent = String(prompt.value.length); persist(); });
-    prompt.addEventListener('keydown', (event) => { if (event.ctrlKey && event.key === 'Enter') run(); });
+    prompt.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        run();
+      }
+    });
     byId('research').addEventListener('change', persist);
     byId('includeMemory').addEventListener('change', persist);
     byId('includeGitHub').addEventListener('change', () => {

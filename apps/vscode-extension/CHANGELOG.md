@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Send tasks with Enter and insert a newline with Shift+Enter.
+- Improve prompt toolbar dropdown contrast across VS Code themes.
+
 ## 0.4.1
 
 - Prevent provider failures from exposing prompts, workspace paths, file lists, or model context in the UI and logs.
