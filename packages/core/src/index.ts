@@ -8,6 +8,7 @@ export * from "./provider.js";
 export * from "./context.js";
 export * from "./routing.js";
 export * from "./collaboration.js";
+export * from "./synthesis.js";
 export * from "./memory.js";
 export * from "./workspace.js";
 export { rolePrompts, coordinatorPrompt } from "./prompts.js";

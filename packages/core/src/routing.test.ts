@@ -21,4 +21,10 @@ describe("task routing", () => {
     const routing = routeTask(createTask("Guvenli bir odeme API servisi gelistir", ".", "build"));
     expect(routing.roles).toEqual(expect.arrayContaining(["security", "backend"]));
   });
+
+  it("routes a Turkish read-only website security review without every specialist", () => {
+    const routing = routeTask(createTask("Bu sitenin kontrol acigi var mi, bir seyleri degistirmeden analiz et", ".", "build"));
+    expect(routing.roles).toEqual(["security", "frontend"]);
+    expect(routing.peerReview).toBe(false);
+  });
 });

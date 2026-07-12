@@ -24,8 +24,8 @@ The repository contains a `marketplace` environment. Configure Microsoft Entra I
 Pushing a tag that exactly matches the extension version publishes only after the complete release check and real Extension Host test pass:
 
 ```powershell
-git tag v0.5.1
-git push origin v0.5.1
+git tag v0.5.2
+git push origin v0.5.2
 ```
 
 The workflow rejects tags that do not match `apps/vscode-extension/package.json`, authenticates with GitHub OIDC through `azure/login@v3`, publishes through `vsce --azure-credential`, and serializes releases to prevent concurrent publication. Microsoft is retiring global Azure DevOps PATs on December 1, 2026, so PAT-based publishing is intentionally not used.

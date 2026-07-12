@@ -14,6 +14,8 @@ import { coordinatorPrompt, rolePrompts } from "./prompts.js";
 import { buildTaskContext } from "./context.js";
 import { routeTask } from "./routing.js";
 import { buildCollaborationLinks, needsCrossReview, peerReportsFor } from "./collaboration.js";
+import type { OrchestrationProgressHandler } from "./loop.js";
+import { isReadOnlyAnalysis, synthesizeReadOnlyAnalysis } from "./synthesis.js";
 
 export async function verifyOpenAiConnection(): Promise<{
   status: "connected";
@@ -95,29 +97,41 @@ export class OrqenlyOpenAiOrchestrator {
     this.githubToken = options.githubToken ?? process.env.GITHUB_TOKEN;
   }
 
-  async run(input: TaskRequest, signal?: AbortSignal): Promise<OrchestrationResult> {
+  async run(input: TaskRequest, signal?: AbortSignal, onProgress?: OrchestrationProgressHandler): Promise<OrchestrationResult> {
     const task = TaskRequestSchema.parse(input);
     const routing = routeTask(task);
     const roles = routing.roles;
+    await onProgress?.({ phase: "context", message: "Retrieving task-relevant workspace context." });
     const digest = await buildTaskContext(task, this.githubToken, undefined, {
       maxChars: routing.contextBudgetChars,
     });
     const collaborationLinks = buildCollaborationLinks(roles);
 
-    const firstPass = await Promise.all(
-      roles.map((role) => runSpecialist(role, this.model, task, digest, undefined, signal)),
-    );
+    await onProgress?.({ phase: "specialists", message: `${roles.length} specialist(s) analyzing in parallel.`, completed: 0, total: roles.length });
+    let completed = 0;
+    const firstPass = await Promise.all(roles.map(async (role) => {
+      const report = await runSpecialist(role, this.model, task, digest, undefined, signal);
+      completed += 1;
+      await onProgress?.({ phase: "specialists", message: `${role} analysis complete.`, completed, total: roles.length });
+      return report;
+    }));
     const crossReview = needsCrossReview(routing, firstPass);
+    if (crossReview) await onProgress?.({ phase: "cross_review", message: "Risk or uncertainty triggered cross-review.", completed: 0, total: roles.length });
+    let reviewCompleted = 0;
     const reviewed = crossReview
-      ? await Promise.all(roles.map((role) => runSpecialist(
-        role,
-        this.model,
-        task,
-        digest,
-        peerReportsFor(role, firstPass),
-        signal,
-      )))
+      ? await Promise.all(roles.map(async (role) => {
+        const report = await runSpecialist(role, this.model, task, digest, peerReportsFor(role, firstPass), signal);
+        reviewCompleted += 1;
+        await onProgress?.({ phase: "cross_review", message: `${role} cross-review complete.`, completed: reviewCompleted, total: roles.length });
+        return report;
+      }))
       : firstPass;
+
+    if (isReadOnlyAnalysis(task)) {
+      await onProgress?.({ phase: "reporting", message: "Compiling the read-only evidence report locally." });
+      return synthesizeReadOnlyAnalysis(task, reviewed);
+    }
+    await onProgress?.({ phase: "reporting", message: "Reporting coordinator is synthesizing the action graph." });
 
     const coordinator = new Agent({
       name: "orqenly-reporting-coordinator",

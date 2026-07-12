@@ -313,9 +313,10 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         configuredTask,
         {
           approvalMode: message.approvalMode,
-          maxIterations: config.get("maxIterations", 3),
+          maxIterations: config.get("maxIterations", 8),
           approve: (action) => this.approve(action),
           onIteration: (iteration: LoopIteration) => this.post({ type: "iteration", iteration }),
+          onProgress: (progress) => this.post({ type: "progress", progress }),
           signal: this.abortController.signal,
         },
       );
@@ -460,6 +461,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     .agent-strip { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 0 8px; }
     .agent-strip[hidden] { display: none; }
     .agent { min-height: 24px; padding: 3px 7px; border: 1px solid var(--vscode-widget-border); border-radius: 4px; background: transparent; }
+    .agent[hidden] { display: none; }
     .composer { flex: 0 0 auto; padding: 8px 10px 10px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border)); background: var(--vscode-sideBar-background); }
     .prompt-surface { overflow: visible; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); border-radius: 4px; background: var(--vscode-input-background); }
     .prompt-surface textarea { min-height: 96px; max-height: 34vh; padding: 10px; border: 0; border-radius: 4px 4px 0 0; background: transparent; resize: vertical; }
@@ -543,7 +545,9 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     let approvalMode = saved.approvalMode || 'ask';
     let providerPreference = saved.provider || 'auto';
     let githubConnected = false;
-    let running = false;
+    let progressMessage = '';
+    let progressTimer;
+    let runStartedAt = 0;
     let setupAction = 'connectCodex';
     const prompt = byId('prompt');
     prompt.value = saved.prompt || '';
@@ -565,11 +569,24 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         if (state) agent.classList.add(state);
       });
     }
-    function setRunning(running) {
-      window.running = running;
-      byId('run').classList.toggle('cancel', running);
-      byId('runLabel').textContent = running ? 'Stop' : 'Run';
-      byId('run').querySelector('.run-secondary').textContent = running ? '' : 'Ctrl+Enter';
+    function elapsed() {
+      const seconds = Math.max(0, Math.floor((Date.now() - runStartedAt) / 1000));
+      return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    }
+    function refreshProgress() {
+      if (window.running && progressMessage) setActivity('running', progressMessage + ' · ' + elapsed());
+    }
+    function setRunning(isRunning) {
+      window.running = isRunning;
+      byId('run').classList.toggle('cancel', isRunning);
+      byId('runLabel').textContent = isRunning ? 'Stop' : 'Run';
+      byId('run').setAttribute('title', isRunning ? 'Stop current run' : 'Run team (Enter)');
+      byId('run').querySelector('.run-secondary').textContent = '';
+      if (progressTimer) clearInterval(progressTimer);
+      if (isRunning) {
+        runStartedAt = Date.now();
+        progressTimer = setInterval(refreshProgress, 1000);
+      }
     }
     function setActivity(kind, message) {
       byId('activity').className = 'activity' + (kind ? ' ' + kind : '');
@@ -637,12 +654,8 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         });
       }
     }
-    function run() {
-      if (window.running) {
-        setActivity('running', 'Stopping active agents...');
-        vscode.postMessage({ type: 'cancel' });
-        return;
-      }
+    function submit() {
+      if (window.running) return;
       if (prompt.value.trim().length < 3) {
         setActivity('error', 'Enter a task with at least three characters.');
         prompt.focus();
@@ -652,17 +665,24 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       document.querySelector('.more').removeAttribute('open');
       vscode.postMessage({ type: 'run', prompt: prompt.value, mode, approvalMode, provider: providerPreference, allowResearch: byId('research').checked, includeGitHub: byId('includeGitHub').checked, includeMemory: byId('includeMemory').checked });
     }
+    function toggleRun() {
+      if (!window.running) return submit();
+      progressMessage = 'Stopping active agents...';
+      refreshProgress();
+      vscode.postMessage({ type: 'cancel' });
+    }
 
     byId('counter').textContent = String(prompt.value.length);
     byId('modeSelect').addEventListener('change', () => { mode = byId('modeSelect').value; persist(); });
     byId('approvalSelect').addEventListener('change', () => { approvalMode = byId('approvalSelect').value; persist(); });
     prompt.addEventListener('input', () => { byId('counter').textContent = String(prompt.value.length); persist(); });
     prompt.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      if ((event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter') && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        run();
+        event.stopPropagation();
+        submit();
       }
-    });
+    }, true);
     byId('research').addEventListener('change', persist);
     byId('includeMemory').addEventListener('change', persist);
     byId('includeGitHub').addEventListener('change', () => {
@@ -675,7 +695,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       vscode.postMessage({ type: 'selectProvider', provider: providerPreference });
     });
     byId('memory').addEventListener('click', () => vscode.postMessage({ type: 'manageMemory' }));
-    byId('run').addEventListener('click', run);
+    byId('run').addEventListener('click', toggleRun);
     byId('setupPrimary').addEventListener('click', () => vscode.postMessage({ type: setupAction }));
     byId('setupRefresh').addEventListener('click', () => vscode.postMessage({ type: 'refreshEnvironment' }));
     window.addEventListener('message', ({ data }) => {
@@ -712,8 +732,16 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         setRunning(true);
         setAgents('busy', data.agents);
         byId('emptyState').hidden = true;
-        setActivity('running', 'Specialists are analyzing in parallel.');
+        progressMessage = 'Preparing specialist analysis';
+        refreshProgress();
         byId('result').hidden = true;
+      } else if (data.type === 'progress') {
+        const progress = data.progress || {};
+        progressMessage = progress.message || 'Engineering team is working';
+        if (Number.isFinite(progress.completed) && Number.isFinite(progress.total)) {
+          progressMessage += ' (' + progress.completed + '/' + progress.total + ')';
+        }
+        refreshProgress();
       } else if (data.type === 'iteration') {
         setActivity('running', 'Iteration ' + data.iteration.iteration + ' applied. Re-inspecting and verifying.');
       } else if (data.type === 'completed') {
