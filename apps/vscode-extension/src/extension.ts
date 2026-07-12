@@ -22,6 +22,18 @@ interface MemoryEntry {
   createdAt: string;
 }
 
+function safeErrorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  if (/Codex CLI is not signed in/i.test(raw)) return "Codex is not signed in. Sign in with ChatGPT and retry.";
+  if (/Codex usage limit/i.test(raw)) return "Codex usage limit was reached. Check your ChatGPT plan and retry later.";
+  if (/Codex CLI failed/i.test(raw)) return "Codex could not complete this run. Test the connection and retry.";
+  if (/Claude provider selected.*not signed in/i.test(raw)) return "Claude is not signed in. Sign in with Claude and retry.";
+  if (/Claude Code failed/i.test(raw)) return "Claude could not complete this run. Test the connection and retry.";
+  if (/No connected provider/i.test(raw)) return "No model provider is connected. Choose Codex, Claude, or configure an API key.";
+  if (/timed out/i.test(raw)) return "The model provider timed out. Retry the run or choose another provider.";
+  return "The engineering run failed without a safe diagnostic. Open Orqenly logs for the error category.";
+}
+
 interface RunMessage {
   type: "run";
   prompt: string;
@@ -303,7 +315,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         this.output.appendLine(`[${new Date().toISOString()}] Run cancelled.`);
         this.post({ type: "cancelled" });
       } else {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = safeErrorMessage(error);
         this.output.appendLine(`[${new Date().toISOString()}] Run failed: ${message}`);
         this.post({ type: "error", message });
       }

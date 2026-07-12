@@ -1,4 +1,4 @@
-import { mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -25,5 +25,15 @@ describe("workspace boundary", () => {
     await writeFile(path.join(outside, "secret.txt"), "secret");
     await symlink(outside, path.join(root, "linked"), "junction");
     await expect(resolveExistingPath(root, "linked/secret.txt")).rejects.toThrow(/escapes/);
+  });
+
+  it("excludes generated hidden directories while retaining approved metadata", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "orqenly-"));
+    await mkdir(path.join(root, ".playwright-mcp"));
+    await mkdir(path.join(root, ".github"));
+    await writeFile(path.join(root, ".playwright-mcp", "console.log"), "generated");
+    await writeFile(path.join(root, ".github", "CODEOWNERS"), "* @owner");
+
+    expect(await listWorkspaceFiles(root)).toEqual([path.join(".github", "CODEOWNERS")]);
   });
 });

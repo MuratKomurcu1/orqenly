@@ -40,20 +40,29 @@ async function codexStructuredRun<T>(
       "exec",
       "--ephemeral",
       "--skip-git-repo-check",
+      "--ignore-user-config",
+      "--ignore-rules",
       "--sandbox", "read-only",
       "--color", "never",
       "--output-schema", schemaPath,
       "--output-last-message", outputPath,
       "--cd", workspaceRoot,
-      prompt,
+      "-",
     ], {
       cwd: workspaceRoot,
       timeoutMs: 15 * 60_000,
       signal,
       env: { ...process.env, OPENAI_API_KEY: undefined },
+      stdin: prompt,
     });
     if (result.code !== 0) {
-      throw new Error(`Codex CLI failed with exit code ${result.code}: ${result.output}`);
+      if (/not logged in|sign in/i.test(result.output)) {
+        throw new Error("Codex CLI is not signed in. Run Orqenly: Sign In with ChatGPT.");
+      }
+      if (/rate limit|usage limit|quota/i.test(result.output)) {
+        throw new Error("Codex usage limit was reached. Check the connected ChatGPT plan and try again later.");
+      }
+      throw new Error(`Codex CLI failed with exit code ${result.code}. Run Orqenly: Test Connection, then try again.`);
     }
     const output = await readFile(outputPath, "utf8");
     return schema.parse(JSON.parse(output));

@@ -1,7 +1,23 @@
 import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
-const ignored = new Set([".git", "node_modules", "dist", "build", "coverage", ".next"]);
+const ignored = new Set([
+  ".git",
+  ".playwright-mcp",
+  ".cache",
+  ".next",
+  ".turbo",
+  ".vercel",
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  "out",
+  "tmp",
+  "temp",
+  "logs",
+]);
+const allowedHiddenDirectories = new Set([".github", ".vscode"]);
 const maxFileBytes = 128 * 1024;
 
 export async function resolveWorkspaceRoot(root: string): Promise<string> {
@@ -61,7 +77,11 @@ async function walk(root: string, current: string, output: string[], limit: numb
   const entries = await readdir(current, { withFileTypes: true });
   entries.sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
-    if (output.length >= limit || ignored.has(entry.name)) continue;
+    if (
+      output.length >= limit
+      || ignored.has(entry.name)
+      || (entry.isDirectory() && entry.name.startsWith(".") && !allowedHiddenDirectories.has(entry.name))
+    ) continue;
     const full = path.join(current, entry.name);
     const relative = path.relative(root, full);
     const info = await lstat(full);

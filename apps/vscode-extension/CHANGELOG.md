@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Prevent provider failures from exposing prompts, workspace paths, file lists, or model context in the UI and logs.
+- Send Codex prompts over standard input and isolate runs from user CLI configuration.
+- Exclude generated hidden directories such as `.playwright-mcp` from workspace context.
+
 ## 0.4.0
 
 - Replace the dashboard layout with a compact, prompt-centered workspace.

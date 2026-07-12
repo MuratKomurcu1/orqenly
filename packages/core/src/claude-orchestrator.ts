@@ -63,14 +63,13 @@ async function claudeStructuredRun<T>(
     stdin: prompt,
   });
   if (result.code !== 0) {
-    let detail = result.stderr.trim();
-    try {
-      const envelope = JSON.parse(result.stdout) as ClaudeJsonEnvelope;
-      if (envelope.result) detail = envelope.result;
-    } catch {
-      if (!detail) detail = result.stdout.trim();
+    if (/not logged in|sign in/i.test(result.output)) {
+      throw new Error("Claude Code is not signed in. Run Orqenly: Sign In with Claude.");
     }
-    throw new Error(`Claude Code failed with exit code ${result.code}: ${detail.slice(0, 2_000)}`);
+    if (/rate limit|usage limit|quota/i.test(result.output)) {
+      throw new Error("Claude usage limit was reached. Check the connected Anthropic account and try again later.");
+    }
+    throw new Error(`Claude Code failed with exit code ${result.code}. Run Orqenly: Test Connection, then try again.`);
   }
   return parseClaudeStructuredOutput(result.stdout, schema);
 }
