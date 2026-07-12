@@ -26,6 +26,8 @@ Optional OpenAI and Anthropic API keys and GitHub tokens are stored using Visual
 
 Orqenly does not retain server-side data. Draft panel state and user-authored workspace memory are stored locally by Visual Studio Code. Orqenly does not automatically save prompts, source code, or model outputs as memory. Workspace memory can be reviewed or deleted with **Orqenly: Manage Workspace Memory**. Users can clear extension data by clearing stored credentials, clearing memory, and uninstalling the extension. OpenAI, Anthropic, and GitHub retention are governed by their respective services and account settings.
 
+Project commands do not receive model-provider or GitHub credentials from Orqenly. Command output is bounded and credential patterns are redacted before output can be reused as model context. Source retrieval excludes known environment, credential, key, and certificate file names.
+
 ## Contact
 
 Orqenly is published by Murat Komurcu. Privacy and support requests can be submitted through [GitHub Issues](https://github.com/MuratKomurcu1/orqenly/issues). Security vulnerabilities should be reported privately through [GitHub Security Advisories](https://github.com/MuratKomurcu1/orqenly/security/advisories/new).

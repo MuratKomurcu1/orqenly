@@ -50,15 +50,30 @@ function allGatesPassed(result: OrchestrationResult): boolean {
   return result.gates.length > 0 && result.gates.every((gate) => gate.passed);
 }
 
+function actionSignature(actions: ProposedAction[]): string {
+  return JSON.stringify(actions.map(({ id: _id, rationale: _rationale, ...action }) => action));
+}
+
+export function compactActionResults(actions: ActionResult[], maxChars = 24_000): string {
+  const compacted = actions.map((action) => ({
+    actionId: action.actionId,
+    status: action.status,
+    output: action.output.length > 4_000 ? `${action.output.slice(-4_000)}\n[output clipped]` : action.output,
+  }));
+  const serialized = JSON.stringify(compacted, null, 2);
+  return serialized.length > maxChars ? `${serialized.slice(0, maxChars)}\n[iteration results clipped]` : serialized;
+}
+
 export async function runEngineeringLoop(
   orchestrator: Orchestrator,
   task: TaskRequest,
   options: LoopOptions,
 ): Promise<LoopResult> {
-  const maxIterations = Math.max(1, Math.min(options.maxIterations ?? 3, 20));
+  const maxIterations = Math.max(1, Math.min(options.maxIterations ?? 8, 20));
   const iterations: LoopIteration[] = [];
   let workingTask = { ...task };
   let final: OrchestrationResult | undefined;
+  let previousActionSignature: string | undefined;
   const approve = approvalFor(options);
 
   for (let iteration = 1; iteration <= maxIterations; iteration += 1) {
@@ -71,6 +86,20 @@ export async function runEngineeringLoop(
       return { status: "completed", iterations, final };
     }
 
+    const signature = actionSignature(final.proposedActions);
+    if (signature === previousActionSignature) {
+      return {
+        status: "blocked",
+        iterations,
+        final: {
+          ...final,
+          status: "blocked",
+          summary: `${final.summary}\nStopped because the same action graph was proposed twice without convergence.`,
+        },
+      };
+    }
+    previousActionSignature = signature;
+
     const actions = await applyActions(final.proposedActions, task.workspaceRoot, approve, options.signal);
     const event = { iteration, plan: final, actions };
     iterations.push(event);
@@ -82,7 +111,7 @@ export async function runEngineeringLoop(
     }
     workingTask = {
       ...task,
-      prompt: `${task.prompt}\n\nITERATION ${iteration} EXECUTION RESULTS:\n${JSON.stringify(actions, null, 2)}\nReinspect the workspace, run appropriate verification, fix remaining issues, and stop proposing actions only when all evidenced quality gates pass.`,
+      prompt: `${task.prompt}\n\nITERATION ${iteration} EXECUTION RESULTS:\n${compactActionResults(actions)}\nReinspect the workspace, run appropriate verification, fix remaining issues, and stop proposing actions only when all evidenced acceptance and quality gates pass. Do not repeat an already applied action.`,
     };
   }
 

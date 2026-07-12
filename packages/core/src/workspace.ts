@@ -19,6 +19,33 @@ const ignored = new Set([
 ]);
 const allowedHiddenDirectories = new Set([".github", ".vscode"]);
 const maxFileBytes = 128 * 1024;
+const defaultMaxDigestChars = 120_000;
+const sourceExtension = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|kts|cs|cpp|cxx|cc|c|h|hpp|php|rb|swift|vue|svelte|astro|sql|graphql|gql|html|css|scss|less|json|ya?ml|toml|md)$/i;
+const importantFile = /(^|\|\/)(?:package\.json|pyproject\.toml|Cargo\.toml|go\.mod|README(?:\.md)?|AGENTS\.md|tsconfig\.json|requirements\.txt|dockerfile|compose\.ya?ml)$/i;
+const sensitiveFile = /(^|\|\/)(?:\.env(?:\..*)?|credentials?(?:\.[^.]+)?|secrets?(?:\.[^.]+)?|id_(?:rsa|dsa|ecdsa|ed25519)|[^/\\]+\.(?:pem|key|p12|pfx|jks|keystore))$/i;
+const stopWords = new Set(["the", "and", "for", "with", "from", "this", "that", "bir", "ile", "icin", "olan", "veya", "mode", "task"]);
+
+function tokens(value: string): Set<string> {
+  const normalized = value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replaceAll("ı", "i");
+  return new Set(
+    normalized.split(/[^a-z0-9_]+/).filter((token) => token.length >= 3 && !stopWords.has(token)),
+  );
+}
+
+function retrievalScore(file: string, queryTokens: Set<string>): number {
+  const normalized = file.replaceAll("\\", "/").toLowerCase();
+  const pathTokens = tokens(normalized);
+  let score = importantFile.test(file) ? 40 : sourceExtension.test(file) ? 10 : 0;
+  for (const token of queryTokens) {
+    if (pathTokens.has(token)) score += 18;
+    else if (normalized.includes(token)) score += 7;
+  }
+  const depth = normalized.split("/").length - 1;
+  score += Math.max(0, 4 - depth);
+  if (/(?:^|\/)(?:src|app|lib|server|client|api|components?)\//.test(normalized)) score += 4;
+  if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(normalized)) score += 2;
+  return score;
+}
 
 export async function resolveWorkspaceRoot(root: string): Promise<string> {
   const resolved = await realpath(path.resolve(root));
@@ -108,18 +135,46 @@ export async function readWorkspaceFile(root: string, relativePath: string): Pro
   return content.toString("utf8");
 }
 
-export async function buildWorkspaceDigest(root: string): Promise<string> {
-  const files = await listWorkspaceFiles(root, 300);
-  const priority = /(^|\\|\/)(package\.json|pyproject\.toml|Cargo\.toml|go\.mod|README(?:\.md)?|AGENTS\.md|tsconfig\.json|requirements\.txt)$/i;
-  const selected = files.filter((file) => priority.test(file)).slice(0, 20);
+export interface WorkspaceDigestOptions {
+  maxChars?: number;
+  maxExcerpts?: number;
+}
+
+export async function buildWorkspaceDigest(
+  root: string,
+  query = "",
+  options: WorkspaceDigestOptions = {},
+): Promise<string> {
+  const maxDigestChars = Math.max(8_000, Math.min(options.maxChars ?? defaultMaxDigestChars, defaultMaxDigestChars));
+  const maxExcerpts = Math.max(1, Math.min(options.maxExcerpts ?? 24, 40));
+  const files = await listWorkspaceFiles(root, 1_000);
+  const queryTokens = tokens(query);
+  const candidates = files
+    .filter((file) => !sensitiveFile.test(file) && (sourceExtension.test(file) || importantFile.test(file)))
+    .map((file) => ({ file, score: retrievalScore(file, queryTokens) }))
+    .sort((a, b) => b.score - a.score || a.file.localeCompare(b.file));
   const excerpts: string[] = [];
-  for (const file of selected) {
+  let usedChars = 0;
+  const excerptBudget = Math.floor(maxDigestChars * 0.8);
+  for (const { file } of candidates.slice(0, 40)) {
+    if (excerpts.length >= maxExcerpts || usedChars >= excerptBudget) break;
     try {
       const content = await readWorkspaceFile(root, file);
-      excerpts.push(`--- FILE: ${file} ---\n${content.slice(0, 12_000)}`);
+      const excerpt = content.slice(0, Math.min(12_000, excerptBudget - usedChars));
+      if (!excerpt.trim()) continue;
+      excerpts.push(`--- FILE: ${file} ---\n${excerpt}`);
+      usedChars += excerpt.length;
     } catch {
       // A changing or unreadable file should not fail repository discovery.
     }
   }
-  return `WORKSPACE FILES (${files.length}${files.length === 300 ? "+" : ""}):\n${files.join("\n")}\n\nKEY FILE EXCERPTS:\n${excerpts.join("\n\n")}`;
+  const inventoryBudget = maxDigestChars - usedChars;
+  const inventory: string[] = [];
+  let inventoryChars = 0;
+  for (const file of files.filter((item) => !sensitiveFile.test(item)).slice(0, 500)) {
+    if (inventoryChars + file.length + 1 > inventoryBudget) break;
+    inventory.push(file);
+    inventoryChars += file.length + 1;
+  }
+  return `WORKSPACE FILES (${files.length}${files.length === 1_000 ? "+" : ""}):\n${inventory.join("\n")}\n\nRETRIEVED FILE EXCERPTS (${excerpts.length}):\n${excerpts.join("\n\n")}`.slice(0, maxDigestChars);
 }

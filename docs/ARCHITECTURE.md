@@ -9,14 +9,17 @@ User (CLI or VS Code)
 Typed TaskRequest + workspace/network policy
         |
         v
-Parallel specialist analysis
+Zero-token task router + bounded context budget
+        |
+        v
+Parallel owner wave (only selected specialists)
  Security | LLM | Data | Backend | Frontend
         |
         v
-Parallel peer review with shared reports
+Adaptive complete-graph cross review when risk or uncertainty requires it
         |
         v
-Coordinator synthesis + typed ProposedAction[]
+Reporting coordinator + dependency-aware ProposedAction[]
         |
         v
 Approval policy: ask | session | autonomous
@@ -42,6 +45,12 @@ Planning is probabilistic. Execution policy is deterministic. Model output is pa
 - `apps/vscode-extension`: Workspace Trust, SecretStorage, GitHub auth, and engineering panel.
 
 Workspace memory is an extension-owned local state store capped at 50 user-authored entries. Enabled memories are passed as typed task constraints; no prompt or model output is automatically promoted into memory.
+
+The context builder performs deterministic lexical retrieval over supported source and configuration files. It ranks task/path token overlap, project entry points, source roots, and file depth under a fixed character budget. Sensitive credential and key file names are excluded before inventory or excerpt construction. Memory uses a separate bounded relevance ranking with a recent-entry fallback.
+
+Automatic task routing selects at most three owning specialists; an explicit user selection can request more. Selected specialists form a bounded bidirectional complete graph and publish typed reports to a shared table. The first wave runs concurrently. A second cross-review wave runs only for high-risk work, critical findings, or confidence below the escalation threshold. This reduces a focused task from eleven model calls to a specialist and reporting coordinator while retaining cross-domain review where evidence warrants it.
+
+Context budgets are deterministic and complexity-aware: 32,000 characters for focused work, 64,000 for standard cross-domain work, and up to 120,000 for high-risk work. The broker interprets explicit `dependsOn` edges as a directed acyclic action graph and runs independent actions concurrently. Omitted dependencies preserve sequential behavior for backward compatibility. The engineering loop stops as soon as all evidenced gates pass, compacts command feedback, and blocks repeated action graphs instead of spending more tokens without convergence.
 
 ## Model and research policy
 

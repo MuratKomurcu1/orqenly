@@ -14,10 +14,13 @@
 - Directory traversal skips symlinks and common generated/vendor directories.
 - Individual files are capped at 128 KiB and binary files are excluded from context.
 - Processes use `spawn` with `shell: false`, hidden windows, a 120-second timeout, and an executable allowlist.
+- Project processes receive an explicit environment allowlist; provider keys, GitHub tokens, credentials, and process injection variables are excluded.
+- Command output is bounded and redacted for configured secrets, private keys, common provider tokens, JWTs, and credential assignments before model reuse.
 - Shell metacharacters, command substitution, force flags, and verification bypass flags are rejected.
 - VS Code execution requires Workspace Trust.
 - OpenAI keys, Anthropic keys, and GitHub tokens use VS Code SecretStorage.
 - Codex runs are read-only; Claude runs use plan mode with all Claude tools and customizations disabled.
+- Task-aware source retrieval excludes environment, credential, private-key, certificate, and generated hidden files from model context.
 - Sensitive trace payloads are disabled unless `ORQENLY_TRACING=full` is explicitly selected.
 
 ## Autonomous mode

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { Agent, Runner, webSearchTool } from "@openai/agents";
 import { z } from "zod";
 import {
-  AgentRoleSchema,
   OrchestrationResultSchema,
   SpecialistReportSchema,
   TaskRequestSchema,
@@ -12,8 +11,9 @@ import {
   type TaskRequest,
 } from "@orqenly/contracts";
 import { coordinatorPrompt, rolePrompts } from "./prompts.js";
-import { buildWorkspaceDigest } from "./workspace.js";
-import { buildGitHubDigest } from "./github.js";
+import { buildTaskContext } from "./context.js";
+import { routeTask } from "./routing.js";
+import { buildCollaborationLinks, needsCrossReview, peerReportsFor } from "./collaboration.js";
 
 export async function verifyOpenAiConnection(): Promise<{
   status: "connected";
@@ -43,8 +43,6 @@ export interface OrchestratorOptions {
   maxTurns?: number;
   githubToken?: string;
 }
-
-const allRoles = AgentRoleSchema.options;
 
 function createSpecialist(role: AgentRole, model: string, allowNetwork: boolean): Agent<unknown, typeof SpecialistReportSchema> {
   return new Agent({
@@ -99,29 +97,30 @@ export class OrqenlyOpenAiOrchestrator {
 
   async run(input: TaskRequest, signal?: AbortSignal): Promise<OrchestrationResult> {
     const task = TaskRequestSchema.parse(input);
-    const roles = task.requestedRoles.length > 0 ? task.requestedRoles : [...allRoles];
-    let digest = await buildWorkspaceDigest(task.workspaceRoot);
-    if (task.allowNetwork && this.githubToken) {
-      const github = await buildGitHubDigest(task.workspaceRoot, this.githubToken);
-      if (github) digest += `\n\nUSER-AUTHORIZED GITHUB METADATA:\n${github}`;
-    }
+    const routing = routeTask(task);
+    const roles = routing.roles;
+    const digest = await buildTaskContext(task, this.githubToken, undefined, {
+      maxChars: routing.contextBudgetChars,
+    });
+    const collaborationLinks = buildCollaborationLinks(roles);
 
     const firstPass = await Promise.all(
       roles.map((role) => runSpecialist(role, this.model, task, digest, undefined, signal)),
     );
-    const reviewed = await Promise.all(
-      roles.map((role) => runSpecialist(
+    const crossReview = needsCrossReview(routing, firstPass);
+    const reviewed = crossReview
+      ? await Promise.all(roles.map((role) => runSpecialist(
         role,
         this.model,
         task,
         digest,
-        firstPass.filter((report) => report.role !== role),
+        peerReportsFor(role, firstPass),
         signal,
-      )),
-    );
+      )))
+      : firstPass;
 
     const coordinator = new Agent({
-      name: "orqenly-coordinator",
+      name: "orqenly-reporting-coordinator",
       instructions: coordinatorPrompt,
       model: this.model,
       outputType: OrchestrationResultSchema,
@@ -134,7 +133,7 @@ export class OrqenlyOpenAiOrchestrator {
     });
     const result = await runner.run(
       coordinator,
-      `TASK:\n${JSON.stringify(task, null, 2)}\n\nSPECIALIST REPORTS AFTER PEER REVIEW:\n${reviewed.map(reportText).join("\n\n")}\n\nSynthesize the final result. Use taskId ${task.id}.`,
+      `TASK:\n${JSON.stringify(task, null, 2)}\n\nCOLLABORATION TOPOLOGY:\n${JSON.stringify({ roles, links: collaborationLinks, crossReview }, null, 2)}\n\nSPECIALIST REPORTS:\n${reviewed.map(reportText).join("\n\n")}\n\nAct as the final reporting agent: reconcile evidence, record passed and failed gates, and synthesize the smallest dependency-aware action graph. Use taskId ${task.id}.`,
       {
         maxTurns: this.maxTurns,
         ...(signal ? { signal } : {}),
@@ -158,5 +157,6 @@ export function createTask(
     requestedRoles: [],
     constraints: [],
     allowNetwork: false,
+    includeGitHub: false,
   });
 }

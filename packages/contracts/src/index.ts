@@ -23,6 +23,7 @@ export const TaskRequestSchema = z.object({
   requestedRoles: z.array(AgentRoleSchema).default([]),
   constraints: z.array(z.string().max(2_000)).default([]),
   allowNetwork: z.boolean().default(false),
+  includeGitHub: z.boolean().default(false),
 });
 export type TaskRequest = z.infer<typeof TaskRequestSchema>;
 
@@ -61,6 +62,7 @@ export const ProposedActionSchema = z.discriminatedUnion("type", [
     content: z.string(),
     rationale: z.string().min(1),
     risk: RiskSchema,
+    dependsOn: z.array(z.string().min(1)).max(50).optional(),
   }),
   z.object({
     id: z.string().min(1),
@@ -70,6 +72,7 @@ export const ProposedActionSchema = z.discriminatedUnion("type", [
     cwd: z.string().default("."),
     rationale: z.string().min(1),
     risk: RiskSchema,
+    dependsOn: z.array(z.string().min(1)).max(50).optional(),
   }),
 ]);
 export type ProposedAction = z.infer<typeof ProposedActionSchema>;
