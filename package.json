@@ -1,0 +1,27 @@
+{
+  "name": "orqenly-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first, security-gated multi-agent engineering workspace",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @orqenly/contracts && npm run build -w @orqenly/core && npm run build -w @orqenly/cli && npm run build -w orqenly",
+    "clean": "npm run clean --workspaces --if-present",
+    "test": "npm run build -w @orqenly/contracts && npm run test -w @orqenly/contracts && npm run test -w @orqenly/core && npm run test -w orqenly",
+    "typecheck": "npm run build -w @orqenly/contracts && npm run typecheck -w @orqenly/core && npm run build -w @orqenly/core && npm run typecheck -w @orqenly/cli && npm run typecheck -w orqenly",
+    "check": "npm run typecheck && npm test && npm run build && npm run licenses:check",
+    "orqenly": "npm run start -w @orqenly/cli --",
+    "brain": "npm run start -w @orqenly/cli --",
+    "package:extension": "npm run package -w orqenly",
+    "verify:package": "node scripts/verify-release.mjs",
+    "verify:identity": "node scripts/verify-release.mjs --identity",
+    "release:check": "npm run check && npm run package:extension && npm run verify:package && npm run verify:identity",
+    "licenses:check": "node scripts/check-licenses.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

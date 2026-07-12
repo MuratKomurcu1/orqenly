@@ -1,0 +1,138 @@
+import { randomUUID } from "node:crypto";
+import { Agent, Runner, webSearchTool } from "@openai/agents";
+import {
+  AgentRoleSchema,
+  OrchestrationResultSchema,
+  SpecialistReportSchema,
+  TaskRequestSchema,
+  type AgentRole,
+  type OrchestrationResult,
+  type SpecialistReport,
+  type TaskRequest,
+} from "@orqenly/contracts";
+import { coordinatorPrompt, rolePrompts } from "./prompts.js";
+import { buildWorkspaceDigest } from "./workspace.js";
+import { buildGitHubDigest } from "./github.js";
+
+export interface OrchestratorOptions {
+  model?: string;
+  maxTurns?: number;
+  githubToken?: string;
+}
+
+const allRoles = AgentRoleSchema.options;
+
+function createSpecialist(role: AgentRole, model: string, allowNetwork: boolean): Agent<unknown, typeof SpecialistReportSchema> {
+  return new Agent({
+    name: `${role}-principal`,
+    instructions: rolePrompts[role]!,
+    model,
+    outputType: SpecialistReportSchema,
+    tools: allowNetwork ? [webSearchTool()] : [],
+  });
+}
+
+function reportText(report: SpecialistReport): string {
+  return JSON.stringify(report, null, 2);
+}
+
+async function runSpecialist(
+  role: AgentRole,
+  model: string,
+  task: TaskRequest,
+  digest: string,
+  peerReports?: SpecialistReport[],
+  signal?: AbortSignal,
+): Promise<SpecialistReport> {
+  const agent = createSpecialist(role, model, task.allowNetwork);
+  const peerContext = peerReports
+    ? `\nPEER REPORTS TO CHALLENGE AND IMPROVE:\n${peerReports.map(reportText).join("\n")}`
+    : "";
+  const runner = new Runner({
+    workflowName: `orqenly-${role}`,
+    tracingDisabled: process.env.PROJECT_BRAIN_TRACING === "off",
+    traceIncludeSensitiveData: process.env.PROJECT_BRAIN_TRACING === "full",
+  });
+  const result = await runner.run(
+    agent,
+    `TASK MODE: ${task.mode}\nUSER REQUEST:\n${task.prompt}\nCONSTRAINTS:\n${task.constraints.join("\n")}\n\n${digest}${peerContext}\n\nReturn your final report in the required schema.`,
+    { maxTurns: 8, ...(signal ? { signal } : {}) },
+  );
+  if (!result.finalOutput) throw new Error(`${role} specialist returned no report`);
+  return SpecialistReportSchema.parse(result.finalOutput);
+}
+
+export class ProjectBrainOrchestrator {
+  readonly model: string;
+  readonly maxTurns: number;
+  readonly githubToken: string | undefined;
+
+  constructor(options: OrchestratorOptions = {}) {
+    this.model = options.model ?? process.env.PROJECT_BRAIN_MODEL ?? "gpt-5.6";
+    this.maxTurns = options.maxTurns ?? 12;
+    this.githubToken = options.githubToken ?? process.env.GITHUB_TOKEN;
+  }
+
+  async run(input: TaskRequest, signal?: AbortSignal): Promise<OrchestrationResult> {
+    const task = TaskRequestSchema.parse(input);
+    const roles = task.requestedRoles.length > 0 ? task.requestedRoles : [...allRoles];
+    let digest = await buildWorkspaceDigest(task.workspaceRoot);
+    if (task.allowNetwork && this.githubToken) {
+      const github = await buildGitHubDigest(task.workspaceRoot, this.githubToken);
+      if (github) digest += `\n\nUSER-AUTHORIZED GITHUB METADATA:\n${github}`;
+    }
+
+    const firstPass = await Promise.all(
+      roles.map((role) => runSpecialist(role, this.model, task, digest, undefined, signal)),
+    );
+    const reviewed = await Promise.all(
+      roles.map((role) => runSpecialist(
+        role,
+        this.model,
+        task,
+        digest,
+        firstPass.filter((report) => report.role !== role),
+        signal,
+      )),
+    );
+
+    const coordinator = new Agent({
+      name: "orqenly-coordinator",
+      instructions: coordinatorPrompt,
+      model: this.model,
+      outputType: OrchestrationResultSchema,
+    });
+    const runner = new Runner({
+      workflowName: "orqenly-coordination",
+      tracingDisabled: process.env.PROJECT_BRAIN_TRACING === "off",
+      traceIncludeSensitiveData: process.env.PROJECT_BRAIN_TRACING === "full",
+      traceMetadata: { taskId: task.id, mode: task.mode },
+    });
+    const result = await runner.run(
+      coordinator,
+      `TASK:\n${JSON.stringify(task, null, 2)}\n\nSPECIALIST REPORTS AFTER PEER REVIEW:\n${reviewed.map(reportText).join("\n\n")}\n\nSynthesize the final result. Use taskId ${task.id}.`,
+      {
+        maxTurns: this.maxTurns,
+        ...(signal ? { signal } : {}),
+      },
+    );
+    if (!result.finalOutput) throw new Error("Coordinator returned no result");
+    return OrchestrationResultSchema.parse(result.finalOutput);
+  }
+}
+
+export function createTask(
+  prompt: string,
+  workspaceRoot: string,
+  mode: TaskRequest["mode"] = "build",
+): TaskRequest {
+  return TaskRequestSchema.parse({
+    id: randomUUID(),
+    prompt,
+    mode,
+    workspaceRoot,
+    requestedRoles: [],
+    constraints: [],
+    allowNetwork: false,
+  });
+}

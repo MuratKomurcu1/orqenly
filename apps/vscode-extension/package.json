@@ -1,0 +1,129 @@
+{
+  "name": "orqenly",
+  "displayName": "Orqenly — Your AI Engineering Team",
+  "description": "A security-gated team of specialized AI engineers inside VS Code",
+  "version": "0.2.0",
+  "private": true,
+  "publisher": "MuratKomurrcu",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MuratKomurcu1/orqenly.git"
+  },
+  "homepage": "https://github.com/MuratKomurcu1/orqenly#readme",
+  "bugs": {
+    "url": "https://github.com/MuratKomurcu1/orqenly/issues"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "pricing": "Free",
+  "preview": true,
+  "extensionKind": ["workspace"],
+  "keywords": [
+    "agents",
+    "codex",
+    "chatgpt",
+    "multi-agent",
+    "code review",
+    "security",
+    "testing",
+    "developer tools"
+  ],
+  "galleryBanner": {
+    "color": "#18181b",
+    "theme": "dark"
+  },
+  "icon": "media/orqenly.png",
+  "files": [
+    "dist/extension.js",
+    "media/brain.svg",
+    "media/orqenly.png",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "PRIVACY.md",
+    "TERMS.md",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": ["AI", "Other"],
+  "activationEvents": [
+    "onView:orqenly.panel",
+    "onCommand:orqenly.configureApiKey",
+    "onCommand:orqenly.connectGitHub"
+  ],
+  "main": "dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Analysis is visible, but agent execution and workspace changes require Workspace Trust.",
+      "restrictedConfigurations": ["orqenly.model", "orqenly.maxIterations", "orqenly.codexPath"]
+    }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "orqenly.configureApiKey", "title": "Orqenly: Configure OpenAI API Key" },
+      { "command": "orqenly.connectGitHub", "title": "Orqenly: Connect GitHub" },
+      { "command": "orqenly.openPanel", "title": "Orqenly: Open Panel" },
+      { "command": "orqenly.installCodex", "title": "Orqenly: Install Codex CLI" },
+      { "command": "orqenly.connectCodex", "title": "Orqenly: Sign In with ChatGPT" },
+      { "command": "orqenly.runDoctor", "title": "Orqenly: Test Connection" },
+      { "command": "orqenly.showLogs", "title": "Orqenly: Show Logs" },
+      { "command": "orqenly.clearCredentials", "title": "Orqenly: Clear Stored Credentials" }
+    ],
+    "viewsContainers": {
+      "secondarySidebar": [
+        { "id": "orqenly", "title": "Orqenly", "icon": "media/brain.svg" }
+      ]
+    },
+    "views": {
+      "orqenly": [
+        { "type": "webview", "id": "orqenly.panel", "name": "AI Engineering Team" }
+      ]
+    },
+    "configuration": {
+      "title": "Orqenly",
+      "properties": {
+        "orqenly.model": {
+          "type": "string",
+          "default": "gpt-5.6",
+          "description": "OpenAI model used by the coordinator and specialists. Pin a snapshot for production evals."
+        },
+        "orqenly.maxIterations": {
+          "type": "number",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Maximum autonomous plan-apply-verify iterations."
+        },
+        "orqenly.codexPath": {
+          "type": "string",
+          "default": "codex",
+          "description": "Codex CLI executable name or absolute path."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "build:icon": "node ../../scripts/generate-marketplace-icon.mjs",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@orqenly/contracts": "0.1.0",
+    "@orqenly/core": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.106.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

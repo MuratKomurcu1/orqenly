@@ -1,0 +1,24 @@
+Orqenly Free Use License
+
+Copyright (c) 2026 Murat Komurcu. All rights reserved.
+
+Permission is granted to install and use the compiled Visual Studio Code
+extension for personal and commercial software-development work at no charge.
+
+The source code is made publicly visible for inspection, security review, and
+contribution purposes only. This license does not grant permission to sell,
+sublicense, redistribute, reverse engineer, copy substantial portions of, or
+create derivative distributions of the extension or its source code without
+prior written permission from the copyright holder.
+
+Contributions submitted to this repository may be incorporated into Orqenly
+under this license. Contributors retain copyright in their original work and
+grant the copyright holder a perpetual, worldwide, royalty-free license to use,
+modify, reproduce, distribute, and sublicense the contribution as part of
+Orqenly.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM THE
+SOFTWARE OR ITS USE.

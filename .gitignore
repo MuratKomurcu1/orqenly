@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.vsix
+.env
+.env.*
+!.env.example
+.project-brain/
+.orqenly/
+*.log
+.DS_Store
+Thumbs.db
