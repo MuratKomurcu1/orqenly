@@ -25,6 +25,43 @@ export interface CodexCliStatus {
   detail: string;
 }
 
+type JsonSchemaNode = Record<string, unknown>;
+
+function strictifyObjectSchemas(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(strictifyObjectSchemas);
+  if (!value || typeof value !== "object") return value;
+
+  const node = value as JsonSchemaNode;
+  for (const [key, child] of Object.entries(node)) node[key] = strictifyObjectSchemas(child);
+  if (Array.isArray(node.oneOf)) {
+    node.anyOf = node.oneOf;
+    delete node.oneOf;
+  }
+  if (node.type === "object" && node.properties && typeof node.properties === "object") {
+    const properties = node.properties as Record<string, unknown>;
+    const required = new Set(Array.isArray(node.required) ? node.required as string[] : []);
+    for (const [key, property] of Object.entries(properties)) {
+      if (!required.has(key)) properties[key] = { anyOf: [property, { type: "null" }] };
+    }
+    node.required = Object.keys(properties);
+  }
+  return node;
+}
+
+function removeNullObjectProperties(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(removeNullObjectProperties);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, child]) => child !== null)
+      .map(([key, child]) => [key, removeNullObjectProperties(child)]),
+  );
+}
+
+export function buildCodexOutputSchema<T>(schema: z.ZodType<T>): JsonSchemaNode {
+  return strictifyObjectSchemas(z.toJSONSchema(schema)) as JsonSchemaNode;
+}
+
 export function buildCodexExecArgs(
   schemaPath: string,
   outputPath: string,
@@ -58,7 +95,7 @@ async function codexStructuredRun<T>(
   const schemaPath = path.join(temp, "output-schema.json");
   const outputPath = path.join(temp, "output.json");
   try {
-    await writeFile(schemaPath, JSON.stringify(z.toJSONSchema(schema), null, 2), "utf8");
+    await writeFile(schemaPath, JSON.stringify(buildCodexOutputSchema(schema), null, 2), "utf8");
     const codexPath = process.env.ORQENLY_CODEX_PATH ?? "codex";
     const result = await runCliCommand(codexPath, buildCodexExecArgs(
       schemaPath,
@@ -85,10 +122,13 @@ async function codexStructuredRun<T>(
       if (/rate limit|usage limit|quota/i.test(result.output)) {
         throw new Error("Codex usage limit was reached. Check the connected ChatGPT plan and try again later.");
       }
+      if (/invalid_json_schema/i.test(result.output)) {
+        throw new Error("Codex rejected the Orqenly structured output contract.");
+      }
       throw new Error(`Codex CLI failed with exit code ${result.code}. Run Orqenly: Test Connection, then try again.`);
     }
     const output = await readFile(outputPath, "utf8");
-    return schema.parse(JSON.parse(output));
+    return schema.parse(removeNullObjectProperties(JSON.parse(output)));
   } finally {
     await rm(temp, { recursive: true, force: true }).catch(() => undefined);
   }

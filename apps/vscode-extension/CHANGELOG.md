@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- Convert optional contract fields into required nullable fields in Codex output schemas, fixing real tasks that failed after a successful ChatGPT connection check.
+- Report structured-output compatibility failures separately from authentication failures.
+
 ## 0.5.0
 
 - Route each task to only its owning specialists with 32K, 64K, or 120K character retrieval budgets.
