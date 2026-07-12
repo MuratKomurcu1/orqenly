@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import {
-  AgentRoleSchema,
   OrchestrationResultSchema,
   SpecialistReportSchema,
   TaskRequestSchema,
@@ -13,9 +12,11 @@ import {
   type TaskRequest,
 } from "@orqenly/contracts";
 import { coordinatorPrompt, rolePrompts } from "./prompts.js";
-import { buildWorkspaceDigest } from "./workspace.js";
+import { buildTaskContext } from "./context.js";
 import type { Orchestrator } from "./loop.js";
 import { runCliCommand } from "./cli-process.js";
+import { routeTask } from "./routing.js";
+import { buildCollaborationLinks, needsCrossReview, peerReportsFor } from "./collaboration.js";
 
 export interface CodexCliStatus {
   installed: boolean;
@@ -24,11 +25,34 @@ export interface CodexCliStatus {
   detail: string;
 }
 
+export function buildCodexExecArgs(
+  schemaPath: string,
+  outputPath: string,
+  workspaceRoot: string,
+  allowNetwork: boolean,
+): string[] {
+  return [
+    ...(allowNetwork ? ["--search"] : []),
+    "exec",
+    "--ephemeral",
+    "--skip-git-repo-check",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--sandbox", "read-only",
+    "--color", "never",
+    "--output-schema", schemaPath,
+    "--output-last-message", outputPath,
+    "--cd", workspaceRoot,
+    "-",
+  ];
+}
+
 async function codexStructuredRun<T>(
   workspaceRoot: string,
   prompt: string,
   schema: z.ZodType<T>,
   signal?: AbortSignal,
+  allowNetwork = false,
 ): Promise<T> {
   const temp = await mkdtemp(path.join(tmpdir(), "orqenly-codex-"));
   const schemaPath = path.join(temp, "output-schema.json");
@@ -36,23 +60,22 @@ async function codexStructuredRun<T>(
   try {
     await writeFile(schemaPath, JSON.stringify(z.toJSONSchema(schema), null, 2), "utf8");
     const codexPath = process.env.ORQENLY_CODEX_PATH ?? "codex";
-    const result = await runCliCommand(codexPath, [
-      "exec",
-      "--ephemeral",
-      "--skip-git-repo-check",
-      "--ignore-user-config",
-      "--ignore-rules",
-      "--sandbox", "read-only",
-      "--color", "never",
-      "--output-schema", schemaPath,
-      "--output-last-message", outputPath,
-      "--cd", workspaceRoot,
-      "-",
-    ], {
+    const result = await runCliCommand(codexPath, buildCodexExecArgs(
+      schemaPath,
+      outputPath,
+      workspaceRoot,
+      allowNetwork,
+    ), {
       cwd: workspaceRoot,
       timeoutMs: 15 * 60_000,
       signal,
-      env: { ...process.env, OPENAI_API_KEY: undefined },
+      env: {
+        ...process.env,
+        OPENAI_API_KEY: undefined,
+        ANTHROPIC_API_KEY: undefined,
+        GITHUB_TOKEN: undefined,
+        GH_TOKEN: undefined,
+      },
       stdin: prompt,
     });
     if (result.code !== 0) {
@@ -125,25 +148,31 @@ async function specialistRun(
     `${rolePrompts[role]}\n\nTASK MODE: ${task.mode}\nUSER REQUEST:\n${task.prompt}\nCONSTRAINTS:\n${task.constraints.join("\n")}\nNETWORK RESEARCH: ${task.allowNetwork ? "allowed when available" : "do not use"}\n\n${digest}${peerText}\n\nInspect evidence and return only the required structured report.`,
     SpecialistReportSchema,
     signal,
+    task.allowNetwork,
   );
 }
 
 export class CodexCliOrchestrator implements Orchestrator {
   async run(input: TaskRequest, signal?: AbortSignal): Promise<OrchestrationResult> {
     const task = TaskRequestSchema.parse(input);
-    const roles = task.requestedRoles.length > 0 ? task.requestedRoles : [...AgentRoleSchema.options];
-    const digest = await buildWorkspaceDigest(task.workspaceRoot);
+    const routing = routeTask(task);
+    const roles = routing.roles;
+    const digest = await buildTaskContext(task, undefined, undefined, { maxChars: routing.contextBudgetChars });
+    const collaborationLinks = buildCollaborationLinks(roles);
     const firstPass = await Promise.all(roles.map((role) => specialistRun(role, task, digest, undefined, signal)));
-    const reviewed = await Promise.all(roles.map((role) => specialistRun(
-      role,
-      task,
-      digest,
-      firstPass.filter((report) => report.role !== role),
-      signal,
-    )));
+    const crossReview = needsCrossReview(routing, firstPass);
+    const reviewed = crossReview
+      ? await Promise.all(roles.map((role) => specialistRun(
+        role,
+        task,
+        digest,
+        peerReportsFor(role, firstPass),
+        signal,
+      )))
+      : firstPass;
     return await codexStructuredRun(
       task.workspaceRoot,
-      `${coordinatorPrompt}\n\nTASK:\n${JSON.stringify(task, null, 2)}\n\nSPECIALIST REPORTS AFTER PEER REVIEW:\n${JSON.stringify(reviewed, null, 2)}\n\nSynthesize the final result. Use taskId ${task.id}. Return only the required structured result.`,
+      `${coordinatorPrompt}\n\nTASK:\n${JSON.stringify(task, null, 2)}\n\nCOLLABORATION TOPOLOGY:\n${JSON.stringify({ roles, links: collaborationLinks, crossReview }, null, 2)}\n\nSPECIALIST REPORTS:\n${JSON.stringify(reviewed, null, 2)}\n\nAct as the final reporting agent: reconcile evidence, record passed and failed gates, and synthesize the smallest dependency-aware action graph. Use taskId ${task.id}. Return only the required structured result.`,
       OrchestrationResultSchema,
       signal,
     );

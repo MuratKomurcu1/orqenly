@@ -28,7 +28,7 @@ All provider, workflow, approval, context, and memory controls are available dir
 
 - **Ask:** Confirm each proposed file write and command.
 - **Session:** Reuse the first approval decision for the current run.
-- **Auto:** Run a bounded plan, apply, inspect, and verify loop without per-action prompts.
+- **Auto:** Run up to eight plan, apply, inspect, and verify iterations by default, stopping early when evidenced gates pass.
 
 Workspace boundaries, path validation, command allowlists, shell-free execution, and timeouts remain active in every mode.
 
@@ -58,6 +58,8 @@ GitHub context is optional and uses Visual Studio Code authentication. Optional 
 The publisher does not operate an Orqenly account service and does not collect telemetry. Task context is sent directly to OpenAI or Anthropic through the provider selected by the user. Claude runs have Claude's file, command, plugin, skill, hook, and MCP tools disabled; all proposed actions remain behind Orqenly's approval and broker controls. GitHub metadata is included only when selected. See `PRIVACY.md`, `TERMS.md`, and `SECURITY.md` in the extension package.
 
 Workspace memory stores only notes the user explicitly adds in local VS Code workspace state. It can be disabled per run, reviewed, or deleted at any time.
+
+Orqenly retrieves task-relevant source files under a complexity-aware context budget, excludes known credential files, and routes each task to the owning specialists. Focused work avoids unnecessary model calls; high-risk, critical, low-confidence, and cross-domain work triggers bounded cross-review. Independent action graph nodes run concurrently. Codex, Claude, and OpenAI API providers support the same optional GitHub context and provider-native web research policy.
 
 ## Troubleshooting
 

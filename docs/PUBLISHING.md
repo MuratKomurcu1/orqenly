@@ -17,6 +17,19 @@ npx vsce publish
 
 Manual publication is also supported: build the VSIX and upload it from the Visual Studio Marketplace publisher management page.
 
+## Automated releases
+
+The repository contains a `marketplace` environment. Configure Microsoft Entra ID workload identity federation for GitHub Actions, authorize that identity as a Contributor on the Marketplace publisher, and add these non-secret environment variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`. No long-lived Marketplace PAT is stored.
+
+Pushing a tag that exactly matches the extension version publishes only after the complete release check and real Extension Host test pass:
+
+```powershell
+git tag v0.5.0
+git push origin v0.5.0
+```
+
+The workflow rejects tags that do not match `apps/vscode-extension/package.json`, authenticates with GitHub OIDC through `azure/login@v3`, publishes through `vsce --azure-credential`, and serializes releases to prevent concurrent publication. Microsoft is retiring global Azure DevOps PATs on December 1, 2026, so PAT-based publishing is intentionally not used.
+
 ## Release checklist
 
 - `npm run check` passes.

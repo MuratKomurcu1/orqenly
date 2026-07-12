@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  AgentRoleSchema,
   OrchestrationResultSchema,
   SpecialistReportSchema,
   TaskRequestSchema,
@@ -11,8 +10,10 @@ import {
 } from "@orqenly/contracts";
 import { runCliCommand } from "./cli-process.js";
 import { coordinatorPrompt, rolePrompts } from "./prompts.js";
-import { buildWorkspaceDigest } from "./workspace.js";
+import { buildTaskContext } from "./context.js";
 import type { Orchestrator } from "./loop.js";
+import { routeTask } from "./routing.js";
+import { buildCollaborationLinks, needsCrossReview, peerReportsFor } from "./collaboration.js";
 
 export interface ClaudeCliStatus {
   installed: boolean;
@@ -28,6 +29,21 @@ interface ClaudeJsonEnvelope {
   structured_output?: unknown;
 }
 
+export function buildClaudePrintArgs(schemaJson: string, allowNetwork: boolean, model?: string): string[] {
+  const args = [
+    "--print",
+    "--output-format", "json",
+    "--json-schema", schemaJson,
+    "--permission-mode", "plan",
+    "--tools", allowNetwork ? "WebSearch,WebFetch" : "",
+    "--disable-slash-commands",
+    "--safe-mode",
+    "--no-session-persistence",
+  ];
+  if (model) args.push("--model", model);
+  return args;
+}
+
 export function parseClaudeStructuredOutput<T>(output: string, schema: z.ZodType<T>): T {
   const envelope = JSON.parse(output) as ClaudeJsonEnvelope;
   if (envelope.is_error) throw new Error(envelope.result || "Claude Code returned an error");
@@ -41,26 +57,18 @@ async function claudeStructuredRun<T>(
   prompt: string,
   schema: z.ZodType<T>,
   signal?: AbortSignal,
+  allowNetwork = false,
 ): Promise<T> {
   const claudePath = process.env.ORQENLY_CLAUDE_PATH ?? "claude";
-  const args = [
-    "--print",
-    "--output-format", "json",
-    "--json-schema", JSON.stringify(z.toJSONSchema(schema)),
-    "--permission-mode", "plan",
-    "--tools", "",
-    "--disable-slash-commands",
-    "--safe-mode",
-    "--no-session-persistence",
-  ];
   const model = process.env.ORQENLY_CLAUDE_MODEL?.trim();
-  if (model) args.push("--model", model);
+  const args = buildClaudePrintArgs(JSON.stringify(z.toJSONSchema(schema)), allowNetwork, model);
 
   const result = await runCliCommand(claudePath, args, {
     cwd: workspaceRoot,
     timeoutMs: 15 * 60_000,
     signal,
     stdin: prompt,
+    env: { ...process.env, OPENAI_API_KEY: undefined, GITHUB_TOKEN: undefined, GH_TOKEN: undefined },
   });
   if (result.code !== 0) {
     if (/not logged in|sign in/i.test(result.output)) {
@@ -142,25 +150,31 @@ async function specialistRun(
     `${rolePrompts[role]}\n\nTASK MODE: ${task.mode}\nUSER REQUEST:\n${task.prompt}\nCONSTRAINTS:\n${task.constraints.join("\n")}\nNETWORK RESEARCH: ${task.allowNetwork ? "allowed when available" : "do not use"}\n\n${digest}${peerText}\n\nInspect the supplied evidence and return only the required structured report. You have no file or command tools; propose actions for Orqenly's broker instead.`,
     SpecialistReportSchema,
     signal,
+    task.allowNetwork,
   );
 }
 
 export class ClaudeCliOrchestrator implements Orchestrator {
   async run(input: TaskRequest, signal?: AbortSignal): Promise<OrchestrationResult> {
     const task = TaskRequestSchema.parse(input);
-    const roles = task.requestedRoles.length > 0 ? task.requestedRoles : [...AgentRoleSchema.options];
-    const digest = await buildWorkspaceDigest(task.workspaceRoot);
+    const routing = routeTask(task);
+    const roles = routing.roles;
+    const digest = await buildTaskContext(task, undefined, undefined, { maxChars: routing.contextBudgetChars });
+    const collaborationLinks = buildCollaborationLinks(roles);
     const firstPass = await Promise.all(roles.map((role) => specialistRun(role, task, digest, undefined, signal)));
-    const reviewed = await Promise.all(roles.map((role) => specialistRun(
-      role,
-      task,
-      digest,
-      firstPass.filter((report) => report.role !== role),
-      signal,
-    )));
+    const crossReview = needsCrossReview(routing, firstPass);
+    const reviewed = crossReview
+      ? await Promise.all(roles.map((role) => specialistRun(
+        role,
+        task,
+        digest,
+        peerReportsFor(role, firstPass),
+        signal,
+      )))
+      : firstPass;
     return await claudeStructuredRun(
       task.workspaceRoot,
-      `${coordinatorPrompt}\n\nTASK:\n${JSON.stringify(task, null, 2)}\n\nSPECIALIST REPORTS AFTER PEER REVIEW:\n${JSON.stringify(reviewed, null, 2)}\n\nSynthesize the final result. Use taskId ${task.id}. Return only the required structured result.`,
+      `${coordinatorPrompt}\n\nTASK:\n${JSON.stringify(task, null, 2)}\n\nCOLLABORATION TOPOLOGY:\n${JSON.stringify({ roles, links: collaborationLinks, crossReview }, null, 2)}\n\nSPECIALIST REPORTS:\n${JSON.stringify(reviewed, null, 2)}\n\nAct as the final reporting agent: reconcile evidence, record passed and failed gates, and synthesize the smallest dependency-aware action graph. Use taskId ${task.id}. Return only the required structured result.`,
       OrchestrationResultSchema,
       signal,
     );

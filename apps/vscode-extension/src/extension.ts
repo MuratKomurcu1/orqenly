@@ -6,6 +6,8 @@ import {
   getClaudeCliStatus,
   getCodexCliStatus,
   parseProviderPreference,
+  routeTask,
+  selectRelevantMemories,
   verifyProviderConnection,
   runEngineeringLoop,
   type LoopIteration,
@@ -269,7 +271,6 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     this.running = true;
     this.abortController = new AbortController();
     this.output.appendLine(`[${new Date().toISOString()}] Run started (${message.mode}, approval=${message.approvalMode}).`);
-    this.post({ type: "started", agents: ["Security", "LLM", "Data", "Backend", "Frontend"] });
     const previousKey = process.env.OPENAI_API_KEY;
     const previousAnthropicKey = process.env.ANTHROPIC_API_KEY;
     const previousGitHubToken = process.env.GITHUB_TOKEN;
@@ -295,11 +296,20 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       const orchestrator = await createDefaultOrchestrator(message.provider);
       const task = createTask(message.prompt, workspace.uri.fsPath, message.mode);
       const memoryConstraints = message.includeMemory
-        ? this.memories().map((entry) => `Workspace memory: ${entry.text}`)
+        ? selectRelevantMemories(message.prompt, this.memories().map((entry) => entry.text))
+          .map((text) => `Workspace memory: ${text}`)
         : [];
+      const configuredTask = {
+        ...task,
+        constraints: memoryConstraints,
+        allowNetwork: message.allowResearch,
+        includeGitHub: Boolean(githubToken),
+      };
+      const routing = routeTask(configuredTask);
+      this.post({ type: "started", agents: routing.roles });
       const result = await runEngineeringLoop(
         orchestrator,
-        { ...task, constraints: memoryConstraints, allowNetwork: message.allowResearch || Boolean(githubToken) },
+        configuredTask,
         {
           approvalMode: message.approvalMode,
           maxIterations: config.get("maxIterations", 3),
@@ -495,11 +505,11 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       <section class="conversation">
         <div class="empty-state" id="emptyState"><div class="empty-title">Your AI engineering team</div><div class="empty-copy">Start with a task. Orqenly will assemble the right workflow and keep execution behind your approval policy.</div></div>
         <div class="agent-strip" id="agents" hidden>
-          <div class="agent"><span class="agent-state"></span><span class="agent-name">Security</span></div>
-          <div class="agent"><span class="agent-state"></span><span class="agent-name">LLM</span></div>
-          <div class="agent"><span class="agent-state"></span><span class="agent-name">Data</span></div>
-          <div class="agent"><span class="agent-state"></span><span class="agent-name">Backend</span></div>
-          <div class="agent"><span class="agent-state"></span><span class="agent-name">Frontend</span></div>
+          <div class="agent" data-agent="security"><span class="agent-state"></span><span class="agent-name">Security</span></div>
+          <div class="agent" data-agent="llm"><span class="agent-state"></span><span class="agent-name">LLM</span></div>
+          <div class="agent" data-agent="data"><span class="agent-state"></span><span class="agent-name">Data</span></div>
+          <div class="agent" data-agent="backend"><span class="agent-state"></span><span class="agent-name">Backend</span></div>
+          <div class="agent" data-agent="frontend"><span class="agent-state"></span><span class="agent-name">Frontend</span></div>
         </div>
         <div class="activity" id="activity"><span class="activity-mark"></span><span id="status">Ready</span></div>
         <section class="result" id="result" hidden></section>
@@ -546,9 +556,10 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
     function persist() {
       vscode.setState({ mode, approvalMode, provider: providerPreference, prompt: prompt.value, research: byId('research').checked, includeGitHub: byId('includeGitHub').checked, includeMemory: byId('includeMemory').checked });
     }
-    function setAgents(state) {
+    function setAgents(state, activeAgents) {
       byId('agents').hidden = !state;
       document.querySelectorAll('.agent').forEach((agent) => {
+        if (Array.isArray(activeAgents)) agent.hidden = !activeAgents.includes(agent.dataset.agent);
         agent.classList.remove('busy', 'done', 'failed');
         if (state) agent.classList.add(state);
       });
@@ -698,7 +709,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         }
       } else if (data.type === 'started') {
         setRunning(true);
-        setAgents('busy');
+        setAgents('busy', data.agents);
         byId('emptyState').hidden = true;
         setActivity('running', 'Specialists are analyzing in parallel.');
         byId('result').hidden = true;

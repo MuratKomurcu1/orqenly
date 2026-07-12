@@ -65,7 +65,7 @@ function parseArgs(argv: string[]): CliOptions {
   }
   const prompt = positional.join(" ").trim();
   if (!prompt) throw new Error("A task prompt is required");
-  const iterations = Number.parseInt(valueAfter(args, "--iterations") ?? "3", 10);
+  const iterations = Number.parseInt(valueAfter(args, "--iterations") ?? "8", 10);
   if (!Number.isInteger(iterations) || iterations < 1 || iterations > 20) {
     throw new Error("--iterations must be between 1 and 20");
   }
@@ -100,7 +100,7 @@ async function main(): Promise<void> {
     return;
   }
   const options = parseArgs(process.argv.slice(2));
-  const task = { ...createTask(options.prompt, options.workspace, options.mode), allowNetwork: options.network };
+  const task = { ...createTask(options.prompt, options.workspace, options.mode), allowNetwork: options.network, includeGitHub: options.network };
   const orchestrator = await createDefaultOrchestrator(options.provider);
   console.log(`Orqenly started with provider=${options.provider}, approval=${options.approval}, iterations=${options.iterations}`);
   const result = await runEngineeringLoop(orchestrator, task, {

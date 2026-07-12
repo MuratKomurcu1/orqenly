@@ -2,7 +2,7 @@
   "name": "orqenly",
   "displayName": "Orqenly — Your AI Engineering Team",
   "description": "A security-gated team of specialized AI engineers inside VS Code",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "private": true,
   "publisher": "MuratKomurrcu",
   "repository": {
@@ -16,7 +16,9 @@
   "license": "SEE LICENSE IN LICENSE",
   "pricing": "Free",
   "preview": true,
-  "extensionKind": ["workspace"],
+  "extensionKind": [
+    "workspace"
+  ],
   "keywords": [
     "agents",
     "codex",
@@ -44,12 +46,16 @@
     "PRIVACY.md",
     "TERMS.md",
     "SECURITY.md",
+    "SUPPORT.md",
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "vscode": "^1.106.0"
   },
-  "categories": ["AI", "Other"],
+  "categories": [
+    "AI",
+    "Other"
+  ],
   "activationEvents": [
     "onStartupFinished",
     "onView:orqenly.panel",
@@ -63,32 +69,83 @@
     "untrustedWorkspaces": {
       "supported": "limited",
       "description": "Analysis is visible, but agent execution and workspace changes require Workspace Trust.",
-      "restrictedConfigurations": ["orqenly.provider", "orqenly.model", "orqenly.claudeModel", "orqenly.maxIterations", "orqenly.codexPath", "orqenly.claudePath"]
+      "restrictedConfigurations": [
+        "orqenly.provider",
+        "orqenly.model",
+        "orqenly.claudeModel",
+        "orqenly.maxIterations",
+        "orqenly.codexPath",
+        "orqenly.claudePath"
+      ]
     }
   },
   "contributes": {
     "commands": [
-      { "command": "orqenly.configureApiKey", "title": "Orqenly: Configure OpenAI API Key" },
-      { "command": "orqenly.configureAnthropicApiKey", "title": "Orqenly: Configure Anthropic API Key" },
-      { "command": "orqenly.connectGitHub", "title": "Orqenly: Connect GitHub" },
-      { "command": "orqenly.manageMemory", "title": "Orqenly: Manage Workspace Memory" },
-      { "command": "orqenly.openPanel", "title": "Orqenly: Open Panel" },
-      { "command": "orqenly.installCodex", "title": "Orqenly: Install Codex CLI" },
-      { "command": "orqenly.connectCodex", "title": "Orqenly: Sign In with ChatGPT" },
-      { "command": "orqenly.installClaude", "title": "Orqenly: Install Claude Code" },
-      { "command": "orqenly.connectClaude", "title": "Orqenly: Sign In with Claude" },
-      { "command": "orqenly.runDoctor", "title": "Orqenly: Test Connection" },
-      { "command": "orqenly.showLogs", "title": "Orqenly: Show Logs" },
-      { "command": "orqenly.clearCredentials", "title": "Orqenly: Clear Stored Credentials" }
+      {
+        "command": "orqenly.configureApiKey",
+        "title": "Orqenly: Configure OpenAI API Key"
+      },
+      {
+        "command": "orqenly.configureAnthropicApiKey",
+        "title": "Orqenly: Configure Anthropic API Key"
+      },
+      {
+        "command": "orqenly.connectGitHub",
+        "title": "Orqenly: Connect GitHub"
+      },
+      {
+        "command": "orqenly.manageMemory",
+        "title": "Orqenly: Manage Workspace Memory"
+      },
+      {
+        "command": "orqenly.openPanel",
+        "title": "Orqenly: Open Panel"
+      },
+      {
+        "command": "orqenly.installCodex",
+        "title": "Orqenly: Install Codex CLI"
+      },
+      {
+        "command": "orqenly.connectCodex",
+        "title": "Orqenly: Sign In with ChatGPT"
+      },
+      {
+        "command": "orqenly.installClaude",
+        "title": "Orqenly: Install Claude Code"
+      },
+      {
+        "command": "orqenly.connectClaude",
+        "title": "Orqenly: Sign In with Claude"
+      },
+      {
+        "command": "orqenly.runDoctor",
+        "title": "Orqenly: Test Connection"
+      },
+      {
+        "command": "orqenly.showLogs",
+        "title": "Orqenly: Show Logs"
+      },
+      {
+        "command": "orqenly.clearCredentials",
+        "title": "Orqenly: Clear Stored Credentials"
+      }
     ],
     "viewsContainers": {
       "secondarySidebar": [
-        { "id": "orqenly", "title": "Orqenly", "icon": "media/brain.svg" }
+        {
+          "id": "orqenly",
+          "title": "Orqenly",
+          "icon": "media/brain.svg"
+        }
       ]
     },
     "views": {
       "orqenly": [
-        { "type": "webview", "id": "orqenly.panel", "name": "AI Engineering Team" }
+        {
+          "type": "webview",
+          "id": "orqenly.panel",
+          "name": "AI Engineering Team"
+        }
       ]
     },
     "configuration": {
@@ -96,7 +153,12 @@
       "properties": {
         "orqenly.provider": {
           "type": "string",
-          "enum": ["auto", "codex", "claude", "openai-api"],
+          "enum": [
+            "auto",
+            "codex",
+            "claude",
+            "openai-api"
+          ],
           "enumDescriptions": [
             "Use a configured OpenAI API key, then Codex, then Claude.",
             "Use the ChatGPT-authenticated Codex CLI.",
@@ -118,7 +180,7 @@
         },
         "orqenly.maxIterations": {
           "type": "number",
-          "default": 3,
+          "default": 8,
           "minimum": 1,
           "maximum": 20,
           "description": "Maximum autonomous plan-apply-verify iterations."
@@ -142,16 +204,18 @@
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "package": "npm run build && vsce package --no-dependencies --allow-missing-repository",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "test:e2e": "node e2e/run.mjs"
   },
   "dependencies": {
     "@orqenly/contracts": "0.1.0",
     "@orqenly/core": "0.1.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.106.0",
-    "@resvg/resvg-js": "^2.6.2",
+    "@vscode/test-electron": "^3.0.0",
     "@vscode/vsce": "^3.9.2",
     "esbuild": "^0.25.0",
     "typescript": "^5.9.0",

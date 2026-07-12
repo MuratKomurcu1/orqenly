@@ -30,7 +30,7 @@ if (leaked.length > 0) {
   throw new Error(`Forbidden files are present in the VSIX input: ${leaked.join(", ")}`);
 }
 
-const required = ["license", "privacy.md", "terms.md", "security.md", "third_party_notices.md", "dist/extension.js"];
+const required = ["license", "privacy.md", "terms.md", "security.md", "support.md", "third_party_notices.md", "dist/extension.js"];
 const missing = required.filter((entry) => !files.includes(entry));
 if (missing.length > 0) {
   throw new Error(`Required release files are missing: ${missing.join(", ")}`);

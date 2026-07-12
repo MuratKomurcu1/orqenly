@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+- Route each task to only its owning specialists with 32K, 64K, or 120K character retrieval budgets.
+- Run selected specialists in parallel and trigger complete-graph cross review only for risk, critical findings, or low confidence.
+- Add dependency-aware parallel action waves, convergence detection, compact iteration feedback, and a final reporting coordinator.
+
+- Isolate project commands from provider credentials and process injection variables.
+- Redact sensitive command output before it can return to a model iteration.
+- Add bounded task-aware source retrieval with sensitive-file exclusion.
+- Enable native web research and shared GitHub context across supported providers.
+- Route tasks to relevant specialists and reserve peer review for multi-domain or high-risk work.
+- Rank workspace memory by task relevance and enforce entry and character budgets.
+- Add real VS Code Extension Host tests and tag-driven Marketplace release automation.
+
 ## 0.4.2
 
 - Send tasks with Enter and insert a newline with Shift+Enter.

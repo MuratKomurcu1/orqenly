@@ -6,4 +6,6 @@ Orqenly does not read or copy Codex or Claude authentication credentials. Claude
 
 Workspace memory contains only notes explicitly added by the user and is stored locally in Visual Studio Code workspace state. Prompts, source code, and model outputs are not automatically saved as memory. Use **Orqenly: Manage Workspace Memory** to review or delete it.
 
+Project commands receive a credential-free allowlisted environment. Their output is bounded and credential patterns are redacted before model reuse. Task-aware source retrieval excludes known environment, credential, private-key, and certificate file names.
+
 Orqenly is published by Murat Komurcu. Privacy and support requests can be submitted at https://github.com/MuratKomurcu1/orqenly/issues. Security vulnerabilities should be reported privately at https://github.com/MuratKomurcu1/orqenly/security/advisories/new.
