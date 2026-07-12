@@ -19,7 +19,7 @@ Manual publication is also supported: build the VSIX and upload it from the Visu
 
 ## Automated releases
 
-The repository contains a `marketplace` environment. Configure Microsoft Entra ID workload identity federation for GitHub Actions, authorize that identity as a Contributor on the Marketplace publisher, and add these non-secret environment variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`. No long-lived Marketplace PAT is stored.
+The repository contains a `marketplace` environment. Configure Microsoft Entra ID workload identity federation for GitHub Actions, authorize that identity as a Contributor on the Marketplace publisher, and add the non-secret environment variables `AZURE_CLIENT_ID` and `AZURE_TENANT_ID`. The workflow uses Azure Login's tenant-only mode, so an Azure subscription ID is not required after the Entra tenant and app registration exist. No long-lived Marketplace PAT is stored.
 
 Pushing a tag that exactly matches the extension version publishes only after the complete release check and real Extension Host test pass:
 
