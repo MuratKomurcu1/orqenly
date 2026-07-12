@@ -28,6 +28,7 @@ function safeErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   if (/Codex CLI is not signed in/i.test(raw)) return "Codex is not signed in. Sign in with ChatGPT and retry.";
   if (/Codex usage limit/i.test(raw)) return "Codex usage limit was reached. Check your ChatGPT plan and retry later.";
+  if (/Codex rejected.*structured output contract/i.test(raw)) return "This Orqenly version is not compatible with the installed Codex structured-output contract.";
   if (/Codex CLI failed/i.test(raw)) return "Codex could not complete this run. Test the connection and retry.";
   if (/Claude provider selected.*not signed in/i.test(raw)) return "Claude is not signed in. Sign in with Claude and retry.";
   if (/Claude Code failed/i.test(raw)) return "Claude could not complete this run. Test the connection and retry.";
