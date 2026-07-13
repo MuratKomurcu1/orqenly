@@ -16,6 +16,7 @@ import { routeTask } from "./routing.js";
 import { buildCollaborationLinks, needsCrossReview, peerReportsFor } from "./collaboration.js";
 import type { OrchestrationProgressHandler } from "./loop.js";
 import { isReadOnlyAnalysis, synthesizeReadOnlyAnalysis } from "./synthesis.js";
+import { responseLanguageInstruction } from "./language.js";
 
 export async function verifyOpenAiConnection(): Promise<{
   status: "connected";
@@ -79,7 +80,7 @@ async function runSpecialist(
   });
   const result = await runner.run(
     agent,
-    `TASK MODE: ${task.mode}\nUSER REQUEST:\n${task.prompt}\nCONSTRAINTS:\n${task.constraints.join("\n")}\n\n${digest}${peerContext}\n\nReturn your final report in the required schema.`,
+    `TASK MODE: ${task.mode}\nUSER REQUEST:\n${task.prompt}\nCONSTRAINTS:\n${task.constraints.join("\n")}\n${responseLanguageInstruction(task.prompt)}\n\n${digest}${peerContext}\n\nReturn your final report in the required schema.`,
     { maxTurns: 8, ...(signal ? { signal } : {}) },
   );
   if (!result.finalOutput) throw new Error(`${role} specialist returned no report`);
@@ -147,7 +148,7 @@ export class OrqenlyOpenAiOrchestrator {
     });
     const result = await runner.run(
       coordinator,
-      `TASK:\n${JSON.stringify(task, null, 2)}\n\nCOLLABORATION TOPOLOGY:\n${JSON.stringify({ roles, links: collaborationLinks, crossReview }, null, 2)}\n\nSPECIALIST REPORTS:\n${reviewed.map(reportText).join("\n\n")}\n\nAct as the final reporting agent: reconcile evidence, record passed and failed gates, and synthesize the smallest dependency-aware action graph. Use taskId ${task.id}.`,
+      `${responseLanguageInstruction(task.prompt)}\nTASK:\n${JSON.stringify(task, null, 2)}\n\nCOLLABORATION TOPOLOGY:\n${JSON.stringify({ roles, links: collaborationLinks, crossReview }, null, 2)}\n\nSPECIALIST REPORTS:\n${reviewed.map(reportText).join("\n\n")}\n\nAct as the final reporting agent: reconcile evidence, record passed and failed gates, and synthesize the smallest dependency-aware action graph. Use taskId ${task.id}.`,
       {
         maxTurns: this.maxTurns,
         ...(signal ? { signal } : {}),

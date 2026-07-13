@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3
+
+- Keep specialist, coordinator, quality-gate, and action output in the user's request language, including ASCII Turkish prompts.
+- Carry a bounded summary of the previous result into referential follow-ups such as "bunları uygula" during the same panel session.
+- Localize result headings and distinguish blocked quality gates from successful completion.
+
 ## 0.5.2
 
 - Make Enter submit reliably while Shift+Enter inserts a newline; Enter no longer cancels an active run.

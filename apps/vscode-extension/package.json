@@ -2,7 +2,7 @@
   "name": "orqenly",
   "displayName": "Orqenly — Your AI Engineering Team",
   "description": "A security-gated team of specialized AI engineers inside VS Code",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": true,
   "publisher": "MuratKomurrcu",
   "repository": {

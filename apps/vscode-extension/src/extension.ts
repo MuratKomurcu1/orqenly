@@ -1,10 +1,12 @@
 import * as vscode from "vscode";
-import type { ApprovalMode, ProposedAction, TaskMode } from "@orqenly/contracts";
+import type { ApprovalMode, OrchestrationResult, ProposedAction, TaskMode } from "@orqenly/contracts";
 import {
+  buildPriorRunContext,
   createTask,
   createDefaultOrchestrator,
   getClaudeCliStatus,
   getCodexCliStatus,
+  isFollowUpRequest,
   parseProviderPreference,
   routeTask,
   selectRelevantMemories,
@@ -52,6 +54,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private running = false;
   private abortController: AbortController | undefined;
+  private lastResult: OrchestrationResult | undefined;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -300,9 +303,12 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         ? selectRelevantMemories(message.prompt, this.memories().map((entry) => entry.text))
           .map((text) => `Workspace memory: ${text}`)
         : [];
+      const followUpConstraints = this.lastResult && isFollowUpRequest(message.prompt)
+        ? [buildPriorRunContext(this.lastResult)]
+        : [];
       const configuredTask = {
         ...task,
-        constraints: memoryConstraints,
+        constraints: [...memoryConstraints, ...followUpConstraints],
         allowNetwork: message.allowResearch,
         includeGitHub: Boolean(githubToken),
       };
@@ -321,6 +327,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         },
       );
       this.output.appendLine(`[${new Date().toISOString()}] Run finished (${result.status}, iterations=${result.iterations.length}).`);
+      this.lastResult = result.final;
       this.post({ type: "completed", result });
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
@@ -598,6 +605,10 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       heading.textContent = text;
       container.appendChild(heading);
     }
+    function isTurkishPrompt() {
+      const value = prompt.value.toLocaleLowerCase('tr-TR');
+      return /[ğĞıİşŞçÇöÖüÜ]/.test(prompt.value) || /\b(?:bir|bu|bunları|bunu|için|ile|ve|veya|tamam|uygula|analiz|sitenin)\b/.test(value);
+    }
     function renderResult(payload) {
       const result = byId('result');
       result.replaceChildren();
@@ -609,7 +620,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       result.appendChild(summary);
       const final = payload.final || payload;
       if (Array.isArray(final.gates) && final.gates.length) {
-        addHeading(result, 'Quality gates');
+        addHeading(result, isTurkishPrompt() ? 'Kalite kapıları' : 'Quality gates');
         final.gates.forEach((gate) => {
           const row = document.createElement('div');
           row.className = 'gate';
@@ -623,7 +634,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         });
       }
       if (Array.isArray(final.reports) && final.reports.length) {
-        addHeading(result, 'Specialist review');
+        addHeading(result, isTurkishPrompt() ? 'Uzman incelemesi' : 'Specialist review');
         final.reports.forEach((report) => {
           const details = document.createElement('details');
           const title = document.createElement('summary');
@@ -641,7 +652,7 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
         });
       }
       if (Array.isArray(final.nextActions) && final.nextActions.length) {
-        addHeading(result, 'Next actions');
+        addHeading(result, isTurkishPrompt() ? 'Sonraki adımlar' : 'Next actions');
         final.nextActions.forEach((action) => {
           const row = document.createElement('div');
           row.className = 'action-line';
@@ -747,7 +758,8 @@ class OrqenlyViewProvider implements vscode.WebviewViewProvider {
       } else if (data.type === 'completed') {
         setRunning(false);
         setAgents('done');
-        setActivity('success', 'Finished: ' + data.result.status);
+        const statuses = { completed: 'tamamlandı', blocked: 'engellendi', iteration_limit: 'tur sınırına ulaştı' };
+        setActivity(data.result.status === 'completed' ? 'success' : 'error', isTurkishPrompt() ? 'Bitti: ' + (statuses[data.result.status] || data.result.status) : 'Finished: ' + data.result.status);
         renderResult(data.result);
       } else if (data.type === 'error') {
         setRunning(false);

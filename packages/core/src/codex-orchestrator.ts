@@ -18,6 +18,7 @@ import { runCliCommand } from "./cli-process.js";
 import { routeTask } from "./routing.js";
 import { buildCollaborationLinks, needsCrossReview, peerReportsFor } from "./collaboration.js";
 import { isReadOnlyAnalysis, synthesizeReadOnlyAnalysis } from "./synthesis.js";
+import { responseLanguageInstruction } from "./language.js";
 
 export interface CodexCliStatus {
   installed: boolean;
@@ -186,7 +187,7 @@ async function specialistRun(
     : "";
   return await codexStructuredRun(
     task.workspaceRoot,
-    `${rolePrompts[role]}\n\nTASK MODE: ${task.mode}\nUSER REQUEST:\n${task.prompt}\nCONSTRAINTS:\n${task.constraints.join("\n")}\nNETWORK RESEARCH: ${task.allowNetwork ? "allowed when available" : "do not use"}\nEVIDENCE POLICY: The retrieved digest below is the complete allowed workspace evidence. Do not invoke shell or file tools and do not re-enumerate the workspace. Mark missing evidence as an assumption.\n\n${digest}${peerText}\n\nAnalyze only the supplied evidence and return the required structured report.`,
+    `${rolePrompts[role]}\n\nTASK MODE: ${task.mode}\nUSER REQUEST:\n${task.prompt}\nCONSTRAINTS:\n${task.constraints.join("\n")}\n${responseLanguageInstruction(task.prompt)}\nNETWORK RESEARCH: ${task.allowNetwork ? "allowed when available" : "do not use"}\nEVIDENCE POLICY: The retrieved digest below is the complete allowed workspace evidence. Do not invoke shell or file tools and do not re-enumerate the workspace. Mark missing evidence as an assumption.\n\n${digest}${peerText}\n\nAnalyze only the supplied evidence and return the required structured report.`,
     SpecialistReportSchema,
     signal,
     task.allowNetwork,
@@ -227,7 +228,7 @@ export class CodexCliOrchestrator implements Orchestrator {
     await onProgress?.({ phase: "reporting", message: "Reporting coordinator is synthesizing the action graph." });
     return await codexStructuredRun(
       task.workspaceRoot,
-      `${coordinatorPrompt}\n\nTASK:\n${JSON.stringify(task, null, 2)}\n\nCOLLABORATION TOPOLOGY:\n${JSON.stringify({ roles, links: collaborationLinks, crossReview }, null, 2)}\n\nSPECIALIST REPORTS:\n${JSON.stringify(reviewed, null, 2)}\n\nDo not invoke shell or file tools. Act only on the supplied specialist reports: reconcile evidence, record passed and failed gates, and synthesize the smallest dependency-aware action graph. Use taskId ${task.id}. Return only the required structured result.`,
+      `${coordinatorPrompt}\n\n${responseLanguageInstruction(task.prompt)}\nTASK:\n${JSON.stringify(task, null, 2)}\n\nCOLLABORATION TOPOLOGY:\n${JSON.stringify({ roles, links: collaborationLinks, crossReview }, null, 2)}\n\nSPECIALIST REPORTS:\n${JSON.stringify(reviewed, null, 2)}\n\nDo not invoke shell or file tools. Act only on the supplied specialist reports: reconcile evidence, record passed and failed gates, and synthesize the smallest dependency-aware action graph. Use taskId ${task.id}. Return only the required structured result.`,
       OrchestrationResultSchema,
       signal,
     );
