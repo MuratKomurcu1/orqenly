@@ -11,12 +11,22 @@ export interface LoopOptions {
   maxIterations?: number;
   approve?: ApprovalDecision;
   onIteration?: (event: LoopIteration) => void | Promise<void>;
+  onProgress?: OrchestrationProgressHandler;
   signal?: AbortSignal;
 }
 
 export interface Orchestrator {
-  run(task: TaskRequest, signal?: AbortSignal): Promise<OrchestrationResult>;
+  run(task: TaskRequest, signal?: AbortSignal, onProgress?: OrchestrationProgressHandler): Promise<OrchestrationResult>;
 }
+
+export interface OrchestrationProgress {
+  phase: "context" | "specialists" | "cross_review" | "reporting";
+  message: string;
+  completed?: number;
+  total?: number;
+}
+
+export type OrchestrationProgressHandler = (progress: OrchestrationProgress) => void | Promise<void>;
 
 export interface LoopIteration {
   iteration: number;
@@ -78,7 +88,7 @@ export async function runEngineeringLoop(
 
   for (let iteration = 1; iteration <= maxIterations; iteration += 1) {
     options.signal?.throwIfAborted();
-    final = await orchestrator.run(workingTask, options.signal);
+    final = await orchestrator.run(workingTask, options.signal, options.onProgress);
     if (final.status === "blocked") {
       return { status: "blocked", iterations, final };
     }

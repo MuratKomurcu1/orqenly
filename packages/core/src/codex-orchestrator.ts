@@ -13,10 +13,11 @@ import {
 } from "@orqenly/contracts";
 import { coordinatorPrompt, rolePrompts } from "./prompts.js";
 import { buildTaskContext } from "./context.js";
-import type { Orchestrator } from "./loop.js";
+import type { OrchestrationProgressHandler, Orchestrator } from "./loop.js";
 import { runCliCommand } from "./cli-process.js";
 import { routeTask } from "./routing.js";
 import { buildCollaborationLinks, needsCrossReview, peerReportsFor } from "./collaboration.js";
+import { isReadOnlyAnalysis, synthesizeReadOnlyAnalysis } from "./synthesis.js";
 
 export interface CodexCliStatus {
   installed: boolean;
@@ -185,7 +186,7 @@ async function specialistRun(
     : "";
   return await codexStructuredRun(
     task.workspaceRoot,
-    `${rolePrompts[role]}\n\nTASK MODE: ${task.mode}\nUSER REQUEST:\n${task.prompt}\nCONSTRAINTS:\n${task.constraints.join("\n")}\nNETWORK RESEARCH: ${task.allowNetwork ? "allowed when available" : "do not use"}\n\n${digest}${peerText}\n\nInspect evidence and return only the required structured report.`,
+    `${rolePrompts[role]}\n\nTASK MODE: ${task.mode}\nUSER REQUEST:\n${task.prompt}\nCONSTRAINTS:\n${task.constraints.join("\n")}\nNETWORK RESEARCH: ${task.allowNetwork ? "allowed when available" : "do not use"}\nEVIDENCE POLICY: The retrieved digest below is the complete allowed workspace evidence. Do not invoke shell or file tools and do not re-enumerate the workspace. Mark missing evidence as an assumption.\n\n${digest}${peerText}\n\nAnalyze only the supplied evidence and return the required structured report.`,
     SpecialistReportSchema,
     signal,
     task.allowNetwork,
@@ -193,26 +194,40 @@ async function specialistRun(
 }
 
 export class CodexCliOrchestrator implements Orchestrator {
-  async run(input: TaskRequest, signal?: AbortSignal): Promise<OrchestrationResult> {
+  async run(input: TaskRequest, signal?: AbortSignal, onProgress?: OrchestrationProgressHandler): Promise<OrchestrationResult> {
     const task = TaskRequestSchema.parse(input);
     const routing = routeTask(task);
     const roles = routing.roles;
+    await onProgress?.({ phase: "context", message: "Retrieving task-relevant workspace context." });
     const digest = await buildTaskContext(task, undefined, undefined, { maxChars: routing.contextBudgetChars });
     const collaborationLinks = buildCollaborationLinks(roles);
-    const firstPass = await Promise.all(roles.map((role) => specialistRun(role, task, digest, undefined, signal)));
+    await onProgress?.({ phase: "specialists", message: `${roles.length} specialist(s) analyzing in parallel.`, completed: 0, total: roles.length });
+    let completed = 0;
+    const firstPass = await Promise.all(roles.map(async (role) => {
+      const report = await specialistRun(role, task, digest, undefined, signal);
+      completed += 1;
+      await onProgress?.({ phase: "specialists", message: `${role} analysis complete.`, completed, total: roles.length });
+      return report;
+    }));
     const crossReview = needsCrossReview(routing, firstPass);
+    if (crossReview) await onProgress?.({ phase: "cross_review", message: "Risk or uncertainty triggered cross-review.", completed: 0, total: roles.length });
+    let reviewCompleted = 0;
     const reviewed = crossReview
-      ? await Promise.all(roles.map((role) => specialistRun(
-        role,
-        task,
-        digest,
-        peerReportsFor(role, firstPass),
-        signal,
-      )))
+      ? await Promise.all(roles.map(async (role) => {
+        const report = await specialistRun(role, task, digest, peerReportsFor(role, firstPass), signal);
+        reviewCompleted += 1;
+        await onProgress?.({ phase: "cross_review", message: `${role} cross-review complete.`, completed: reviewCompleted, total: roles.length });
+        return report;
+      }))
       : firstPass;
+    if (isReadOnlyAnalysis(task)) {
+      await onProgress?.({ phase: "reporting", message: "Compiling the read-only evidence report locally." });
+      return synthesizeReadOnlyAnalysis(task, reviewed);
+    }
+    await onProgress?.({ phase: "reporting", message: "Reporting coordinator is synthesizing the action graph." });
     return await codexStructuredRun(
       task.workspaceRoot,
-      `${coordinatorPrompt}\n\nTASK:\n${JSON.stringify(task, null, 2)}\n\nCOLLABORATION TOPOLOGY:\n${JSON.stringify({ roles, links: collaborationLinks, crossReview }, null, 2)}\n\nSPECIALIST REPORTS:\n${JSON.stringify(reviewed, null, 2)}\n\nAct as the final reporting agent: reconcile evidence, record passed and failed gates, and synthesize the smallest dependency-aware action graph. Use taskId ${task.id}. Return only the required structured result.`,
+      `${coordinatorPrompt}\n\nTASK:\n${JSON.stringify(task, null, 2)}\n\nCOLLABORATION TOPOLOGY:\n${JSON.stringify({ roles, links: collaborationLinks, crossReview }, null, 2)}\n\nSPECIALIST REPORTS:\n${JSON.stringify(reviewed, null, 2)}\n\nDo not invoke shell or file tools. Act only on the supplied specialist reports: reconcile evidence, record passed and failed gates, and synthesize the smallest dependency-aware action graph. Use taskId ${task.id}. Return only the required structured result.`,
       OrchestrationResultSchema,
       signal,
     );

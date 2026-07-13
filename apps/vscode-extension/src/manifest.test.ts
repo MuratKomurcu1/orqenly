@@ -8,6 +8,7 @@ const manifest = JSON.parse(readFileSync(path.resolve("package.json"), "utf8")) 
   capabilities?: { untrustedWorkspaces?: { supported?: string; restrictedConfigurations?: string[] } };
   contributes?: { viewsContainers?: Record<string, unknown>; commands?: Array<{ command: string }> };
 };
+const extensionSource = readFileSync(path.resolve("src/extension.ts"), "utf8");
 
 describe("extension manifest", () => {
   it("targets the secondary sidebar and declares free pricing", () => {
@@ -36,5 +37,11 @@ describe("extension manifest", () => {
       "orqenly.showLogs",
       "orqenly.clearCredentials",
     ]));
+  });
+
+  it("keeps keyboard submission and routed-agent visibility explicit", () => {
+    expect(extensionSource).toContain(".agent[hidden] { display: none; }");
+    expect(extensionSource).toMatch(/prompt\.addEventListener\('keydown',[\s\S]*?submit\(\);[\s\S]*?}, true\);/);
+    expect(extensionSource).toContain("if (window.running) return;");
   });
 });

@@ -8,17 +8,17 @@ export interface TaskRouting {
 }
 
 const roleSignals: Record<AgentRole, RegExp> = {
-  security: /\b(?:security|secure|auth|oauth|permission|vulnerab|secret|token|encrypt|xss|csrf|injection|threat|compliance|guvenlik|kimlik|yetki|sifre)\b/i,
+  security: /\b(?:security|secure|auth|oauth|permission|vulnerab|secret|token|encrypt|xss|csrf|injection|threat|compliance|guvenlik|kimlik|yetki|sifre|kontrol acigi|acik)\b/i,
   llm: /\b(?:ai|llm|model|agent|prompt|embedding|retrieval|rag|eval|openai|anthropic|claude|codex|mcp|yapay zeka|ajan)\b/i,
   data: /\b(?:data|database|sql|schema|migration|pipeline|etl|warehouse|analytics|postgres|mysql|mongo|redis|veri|veritabani|sema|migrasyon)\b/i,
   backend: /\b(?:backend|api|server|service|endpoint|queue|cache|worker|webhook|database|deploy|docker|performance|sunucu|servis|dagitim|performans)\b/i,
-  frontend: /\b(?:frontend|ui|ux|react|vue|svelte|css|html|component|responsive|accessib|browser|layout|design|arayuz|tasarim|bilesen|tarayici)\b/i,
+  frontend: /\b(?:frontend|ui|ux|react|vue|svelte|css|html|component|responsive|accessib|browser|layout|design|website|web sitesi|sitenin|arayuz|tasarim|bilesen|tarayici)\b/i,
 };
 
 const highRisk = /\b(?:security|auth|permission|payment|billing|secret|token|migration|production|deploy|delete|compliance|guvenlik|odeme|yetki|silme|canli|migrasyon)\b/i;
 
 function normalize(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replaceAll("ı", "i").replaceAll("İ", "I");
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\u0131/g, "i").replace(/\u0130/g, "I");
 }
 
 export function routeTask(task: TaskRequest): TaskRouting {

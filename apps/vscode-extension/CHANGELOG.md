@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2
+
+- Make Enter submit reliably while Shift+Enter inserts a newline; Enter no longer cancels an active run.
+- Hide specialists that were not selected by the task router.
+- Stream context, specialist, cross-review, and reporting progress with elapsed time.
+- Finish explicit read-only analysis after the parallel specialist wave without paying for a redundant coordinator model call.
+
 ## 0.5.1
 
 - Convert optional contract fields into required nullable fields in Codex output schemas, fixing real tasks that failed after a successful ChatGPT connection check.
