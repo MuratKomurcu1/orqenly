@@ -43,5 +43,6 @@ describe("extension manifest", () => {
     expect(extensionSource).toContain(".agent[hidden] { display: none; }");
     expect(extensionSource).toMatch(/prompt\.addEventListener\('keydown',[\s\S]*?submit\(\);[\s\S]*?}, true\);/);
     expect(extensionSource).toContain("if (window.running) return;");
+    expect(extensionSource).toContain("buildPriorRunContext(this.lastResult)");
   });
 });
